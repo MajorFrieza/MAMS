@@ -1,11 +1,15 @@
 import 'dart:async';
-import 'dart:io';
 import 'package:flutter/material.dart';
 import 'package:cloud_firestore/cloud_firestore.dart';
 import 'package:firebase_auth/firebase_auth.dart';
-import 'package:firebase_storage/firebase_storage.dart';
 import 'package:file_picker/file_picker.dart';
-import 'package:url_launcher/url_launcher.dart';
+import 'package:lucide_icons_flutter/lucide_icons.dart';
+
+import '../../services/leave_attachments.dart';
+import '../../utils/formatters.dart';
+import '../../widgets/attachment_viewer.dart';
+import '../../widgets/attendance_row.dart' show EmptyState, DividedColumn;
+import '../../widgets/ui/ui.dart';
 
 class LeaveScreen extends StatefulWidget {
   const LeaveScreen({super.key});
@@ -18,9 +22,11 @@ class _LeaveScreenState extends State<LeaveScreen> {
   String? selectedLeaveType;
   DateTime? startDate;
   DateTime? endDate;
-  String? selectedFileName;
-  PlatformFile? _selectedFile;
   final List<String> leaveTypes = ['Annual Leave', 'Compassionate Leave'];
+
+  /// The picked file, already resized to fit (see [LeaveAttachments]).
+  PreparedAttachment? _attachment;
+  bool _preparingFile = false;
 
   // Live leave history and balances
   List<Map<String, dynamic>> leaveHistory = [];
@@ -28,39 +34,37 @@ class _LeaveScreenState extends State<LeaveScreen> {
 
   StreamSubscription<QuerySnapshot<Map<String, dynamic>>>? _leaveSub;
   StreamSubscription? _balanceSub; // Real-time balance updates
-  bool _isUploading = false;
-  double _uploadProgress = 0.0;
+  bool _submitting = false;
+  final _reasonController = TextEditingController();
 
   Future<void> _pickFile() async {
+    final messenger = ScaffoldMessenger.of(context);
     try {
       final result = await FilePicker.platform.pickFiles(
         allowMultiple: false,
         withData: true,
         type: FileType.custom,
-        allowedExtensions: ['pdf', 'jpg', 'jpeg', 'png'],
+        allowedExtensions: LeaveAttachments.allowedExtensions,
       );
-      if (result != null && result.files.isNotEmpty) {
-        final file = result.files.first;
-        // Enforce 5MB max
-        final sizeBytes = file.size;
-        const maxBytes = 5 * 1024 * 1024;
-        if (sizeBytes > maxBytes) {
-          if (!mounted) return;
-          ScaffoldMessenger.of(context).showSnackBar(
-            const SnackBar(content: Text('File too large. Max size is 5MB.')),
-          );
-          return;
-        }
-        setState(() {
-          _selectedFile = file;
-          selectedFileName = file.name;
-        });
+      if (result == null || result.files.isEmpty) return;
+      final file = result.files.first;
+      if (file.size > LeaveAttachments.maxPickBytes) {
+        messenger.showSnackBar(
+          const SnackBar(content: Text('That file is too large. Please choose one under 25 MB.')),
+        );
+        return;
       }
-    } catch (e) {
+
+      setState(() => _preparingFile = true);
+      final prepared = await LeaveAttachments.prepare(file);
       if (!mounted) return;
-      ScaffoldMessenger.of(
-        context,
-      ).showSnackBar(SnackBar(content: Text('File selection failed: $e')));
+      setState(() => _attachment = prepared);
+    } on AttachmentException catch (e) {
+      messenger.showSnackBar(SnackBar(content: Text(e.message)));
+    } catch (e) {
+      messenger.showSnackBar(SnackBar(content: Text('File selection failed: $e')));
+    } finally {
+      if (mounted) setState(() => _preparingFile = false);
     }
   }
 
@@ -102,810 +106,58 @@ class _LeaveScreenState extends State<LeaveScreen> {
       return;
     }
 
+    setState(() => _submitting = true);
+    final messenger = ScaffoldMessenger.of(context);
     try {
-      String? attachmentName;
+      final leaveRef = FirebaseFirestore.instance
+          .collection('users')
+          .doc(user.uid)
+          .collection('leaveRequests')
+          .doc();
+      final file = _attachment;
 
-      if (_selectedFile != null) {
-        attachmentName = _selectedFile!.name;
-      }
+      // The request and its attachment are written in one batch, so a request
+      // never ends up half-saved with a missing file.
+      final batch = FirebaseFirestore.instance.batch();
+      final attachmentId =
+          file == null ? null : LeaveAttachments.addToBatch(batch, leaveRef, file);
 
-      final doc = {
+      batch.set(leaveRef, {
         'staffId': user.uid,
         'staffName': user.displayName ?? user.email ?? user.uid,
         'leaveType': selectedLeaveType,
         'startDate': startDate!.toIso8601String(),
         'endDate': endDate!.toIso8601String(),
-        'reason': '',
-        'attachmentUrl': null,
-        'attachmentName': attachmentName,
-        'attachmentStatus': _selectedFile != null ? 'pending' : null,
+        'reason': _reasonController.text.trim(),
+        'attachmentId': attachmentId,
+        'attachmentName': file?.name,
+        'attachmentType': file?.contentType,
+        'attachmentSize': file?.bytes.length,
+        'attachmentStatus': file == null ? null : 'uploaded',
         'status': 'Pending',
         'adminComment': null,
         'appliedDate': DateTime.now().toIso8601String(),
         'approvedDate': null,
         'createdAt': DateTime.now().toIso8601String(),
         'updatedAt': null,
-      };
+      });
+      await batch.commit();
 
-      // Create the leave request immediately so user sees quick submit.
-      final docRef = await FirebaseFirestore.instance
-          .collection('users')
-          .doc(user.uid)
-          .collection('leaveRequests')
-          .add(doc);
-
-      // Capture the selected file locally before we reset the form
-      final PlatformFile? fileToUpload = _selectedFile;
-      final String? fileNameToUse = attachmentName;
-
-      // Reset form immediately for perceived responsiveness
       if (mounted) {
         setState(() {
           selectedLeaveType = null;
           startDate = null;
           endDate = null;
-          selectedFileName = null;
-          _selectedFile = null;
+          _attachment = null;
         });
+        _reasonController.clear();
       }
-
-      if (mounted) {
-        ScaffoldMessenger.of(context).showSnackBar(
-          const SnackBar(content: Text('Leave request submitted')),
-        );
-      }
-
-      // If there was an attachment, upload it in the background and update the doc when done
-      if (fileToUpload != null) {
-        // Fire-and-forget background upload; errors handled inside
-        _uploadAttachmentToDoc(
-          docRef,
-          fileToUpload,
-          fileNameToUse ?? 'attachment',
-        );
-      }
+      messenger.showSnackBar(const SnackBar(content: Text('Leave request submitted')));
     } catch (e) {
-      if (mounted) {
-        ScaffoldMessenger.of(
-          context,
-        ).showSnackBar(SnackBar(content: Text('Submit failed: $e')));
-      }
-    }
-  }
-
-  Future<void> _uploadAttachmentToDoc(
-    DocumentReference docRef,
-    PlatformFile file,
-    String attachmentName,
-  ) async {
-    try {
-      // Validate file
-      if (file.bytes == null && file.path == null) {
-        await docRef.update({
-          'attachmentStatus': 'failed',
-          'attachmentError': 'File invalid',
-        });
-        return;
-      }
-
-      if (file.path != null && !await File(file.path!).exists()) {
-        await docRef.update({
-          'attachmentStatus': 'failed',
-          'attachmentError': 'File not found',
-        });
-        return;
-      }
-
-      final user = FirebaseAuth.instance.currentUser;
-      if (user == null) {
-        await docRef.update({
-          'attachmentStatus': 'failed',
-          'attachmentError': 'User not signed in',
-        });
-        return;
-      }
-
-      final storageRef = FirebaseStorage.instance
-          .ref()
-          .child('leave_attachments')
-          .child(user.uid)
-          .child('${DateTime.now().millisecondsSinceEpoch}_$attachmentName');
-
-      final ext = (file.extension ?? '').toLowerCase();
-      String? contentType;
-      if (ext == 'pdf') contentType = 'application/pdf';
-      if (ext == 'jpg' || ext == 'jpeg') contentType = 'image/jpeg';
-      if (ext == 'png') contentType = 'image/png';
-
-      final metadata = SettableMetadata(contentType: contentType);
-
-      UploadTask uploadTask;
-      if (file.bytes != null) {
-        uploadTask = storageRef.putData(file.bytes!, metadata);
-      } else {
-        uploadTask = storageRef.putFile(File(file.path!), metadata);
-      }
-
-      // Track progress in UI
-      if (mounted) {
-        setState(() {
-          _isUploading = true;
-          _uploadProgress = 0.0;
-        });
-      }
-
-      final sub = uploadTask.snapshotEvents.listen((snap) {
-        final total = snap.totalBytes;
-        final transferred = snap.bytesTransferred;
-        double progress = 0.0;
-        if (total > 0) progress = transferred / total;
-        if (mounted) {
-          setState(() => _uploadProgress = progress);
-        }
-      });
-
-      TaskSnapshot snapshot;
-      try {
-        snapshot = await uploadTask.timeout(
-          const Duration(seconds: 30),
-          onTimeout: () => throw Exception('Upload timed out'),
-        );
-      } finally {
-        await sub.cancel();
-      }
-
-      if (snapshot.state != TaskState.success) {
-        await docRef.update({
-          'attachmentStatus': 'failed',
-          'attachmentError': 'Upload failed: ${snapshot.state}',
-        });
-        return;
-      }
-
-      try {
-        final url = await snapshot.ref.getDownloadURL();
-        await docRef.update({
-          'attachmentUrl': url,
-          'attachmentStatus': 'uploaded',
-        });
-      } catch (e) {
-        // Upload succeeded but download URL unavailable (permissions); mark accordingly
-        await docRef.update({
-          'attachmentStatus': 'uploaded_no_url',
-          'attachmentError': e.toString(),
-        });
-      }
-    } catch (e) {
-      try {
-        await docRef.update({
-          'attachmentStatus': 'failed',
-          'attachmentError': e.toString(),
-        });
-      } catch (_) {}
+      messenger.showSnackBar(SnackBar(content: Text('Submit failed: $e')));
     } finally {
-      if (mounted) {
-        setState(() {
-          _isUploading = false;
-          _uploadProgress = 0.0;
-        });
-      }
+      if (mounted) setState(() => _submitting = false);
     }
-  }
-
-  @override
-  Widget build(BuildContext context) {
-    return Scaffold(
-      backgroundColor: Colors.white,
-      body: SafeArea(
-        child: SingleChildScrollView(
-          child: Padding(
-            padding: EdgeInsets.all(16),
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                // Header
-                Text(
-                  'Apply Leave',
-                  style: TextStyle(fontSize: 24, fontWeight: FontWeight.bold),
-                ),
-                SizedBox(height: 4),
-                Text(
-                  'Request time off for your absences',
-                  style: TextStyle(fontSize: 14, color: Colors.grey[600]),
-                ),
-                SizedBox(height: 24),
-                if (_isUploading)
-                  Column(
-                    crossAxisAlignment: CrossAxisAlignment.start,
-                    children: [
-                      LinearProgressIndicator(value: _uploadProgress),
-                      SizedBox(height: 8),
-                      Text(
-                        'Uploading attachment... ${(_uploadProgress * 100).toStringAsFixed(0)}%',
-                        style: TextStyle(fontSize: 12, color: Colors.grey[700]),
-                      ),
-                      SizedBox(height: 16),
-                    ],
-                  ),
-
-                // Leave Balance Card
-                Container(
-                  decoration: BoxDecoration(
-                    color: Colors.yellow[100],
-                    borderRadius: BorderRadius.circular(16),
-                    border: Border.all(color: Colors.yellow[300]!, width: 2),
-                  ),
-                  padding: EdgeInsets.all(20),
-                  child: Column(
-                    crossAxisAlignment: CrossAxisAlignment.start,
-                    children: [
-                      Row(
-                        mainAxisAlignment: MainAxisAlignment.spaceBetween,
-                        children: [
-                          Text(
-                            'Remaining Leave Balance',
-                            style: TextStyle(
-                              fontSize: 16,
-                              fontWeight: FontWeight.w600,
-                            ),
-                          ),
-                          Icon(Icons.calendar_today, color: Colors.yellow[700]),
-                        ],
-                      ),
-                      SizedBox(height: 16),
-                      Row(
-                        children: [
-                          Expanded(
-                            child: Container(
-                              decoration: BoxDecoration(
-                                color: Colors.white,
-                                borderRadius: BorderRadius.circular(12),
-                              ),
-                              padding: EdgeInsets.all(16),
-                              child: Column(
-                                children: [
-                                  Text(
-                                    'Annual',
-                                    style: TextStyle(
-                                      fontSize: 14,
-                                      color: Colors.grey[600],
-                                    ),
-                                  ),
-                                  SizedBox(height: 8),
-                                  Text(
-                                    '${leaveBalances['Annual']}',
-                                    style: TextStyle(
-                                      fontSize: 32,
-                                      fontWeight: FontWeight.bold,
-                                      color: Colors.blue,
-                                    ),
-                                  ),
-                                ],
-                              ),
-                            ),
-                          ),
-                          SizedBox(width: 12),
-                          Expanded(
-                            child: Container(
-                              decoration: BoxDecoration(
-                                color: Colors.white,
-                                borderRadius: BorderRadius.circular(12),
-                              ),
-                              padding: EdgeInsets.all(16),
-                              child: Column(
-                                children: [
-                                  Text(
-                                    'Compassionate',
-                                    style: TextStyle(
-                                      fontSize: 14,
-                                      color: Colors.grey[600],
-                                    ),
-                                  ),
-                                  SizedBox(height: 8),
-                                  Text(
-                                    '${leaveBalances['Compassionate']}',
-                                    style: TextStyle(
-                                      fontSize: 32,
-                                      fontWeight: FontWeight.bold,
-                                      color: Colors.purple,
-                                    ),
-                                  ),
-                                ],
-                              ),
-                            ),
-                          ),
-                        ],
-                      ),
-                    ],
-                  ),
-                ),
-                SizedBox(height: 24),
-
-                // New Leave Request Section
-                Container(
-                  decoration: BoxDecoration(
-                    color: Colors.white,
-                    borderRadius: BorderRadius.circular(12),
-                    border: Border.all(color: Colors.grey[200]!),
-                  ),
-                  padding: EdgeInsets.all(16),
-                  child: Column(
-                    crossAxisAlignment: CrossAxisAlignment.start,
-                    children: [
-                      Row(
-                        children: [
-                          Icon(Icons.calendar_today, size: 20),
-                          SizedBox(width: 8),
-                          Text(
-                            'New Leave Request',
-                            style: TextStyle(
-                              fontSize: 16,
-                              fontWeight: FontWeight.bold,
-                            ),
-                          ),
-                        ],
-                      ),
-                      SizedBox(height: 20),
-
-                      // Type of Leave
-                      Text(
-                        'Type of Leave',
-                        style: TextStyle(
-                          fontSize: 14,
-                          fontWeight: FontWeight.w600,
-                        ),
-                      ),
-                      SizedBox(height: 8),
-                      Container(
-                        decoration: BoxDecoration(
-                          color: Colors.grey[100],
-                          borderRadius: BorderRadius.circular(8),
-                        ),
-                        child: DropdownButtonFormField<String>(
-                          initialValue: selectedLeaveType,
-                          hint: Text('Select leave type'),
-                          decoration: InputDecoration(
-                            border: InputBorder.none,
-                            contentPadding: EdgeInsets.symmetric(
-                              horizontal: 16,
-                              vertical: 12,
-                            ),
-                          ),
-                          items: leaveTypes
-                              .map(
-                                (type) => DropdownMenuItem(
-                                  value: type,
-                                  child: Text(type),
-                                ),
-                              )
-                              .toList(),
-                          onChanged: (value) {
-                            setState(() => selectedLeaveType = value);
-                          },
-                        ),
-                      ),
-                      SizedBox(height: 20),
-
-                      // Start Date
-                      Text(
-                        'Start Date',
-                        style: TextStyle(
-                          fontSize: 14,
-                          fontWeight: FontWeight.w600,
-                        ),
-                      ),
-                      SizedBox(height: 12),
-                      Container(
-                        decoration: BoxDecoration(
-                          border: Border.all(color: Colors.grey[300]!),
-                          borderRadius: BorderRadius.circular(8),
-                        ),
-                        child: ListTile(
-                          title: Text(
-                            startDate == null
-                                ? 'Select Start Date'
-                                : _formatDate(startDate),
-                            style: TextStyle(fontSize: 14),
-                          ),
-                          trailing: Icon(Icons.calendar_today),
-                          onTap: () async {
-                            final picked = await showDatePicker(
-                              context: context,
-                              initialDate: startDate ?? DateTime.now(),
-                              firstDate: DateTime.now(),
-                              lastDate: DateTime.now().add(Duration(days: 365)),
-                            );
-                            if (picked != null) {
-                              setState(() => startDate = picked);
-                            }
-                          },
-                        ),
-                      ),
-                      SizedBox(height: 20),
-
-                      // End Date
-                      Text(
-                        'End Date',
-                        style: TextStyle(
-                          fontSize: 14,
-                          fontWeight: FontWeight.w600,
-                        ),
-                      ),
-                      SizedBox(height: 12),
-                      Container(
-                        decoration: BoxDecoration(
-                          border: Border.all(color: Colors.grey[300]!),
-                          borderRadius: BorderRadius.circular(8),
-                        ),
-                        child: ListTile(
-                          title: Text(
-                            endDate == null
-                                ? 'Select End Date'
-                                : _formatDate(endDate),
-                            style: TextStyle(fontSize: 14),
-                          ),
-                          trailing: Icon(Icons.calendar_today),
-                          onTap: () async {
-                            final picked = await showDatePicker(
-                              context: context,
-                              initialDate:
-                                  endDate ?? (startDate ?? DateTime.now()),
-                              firstDate: startDate ?? DateTime.now(),
-                              lastDate: DateTime.now().add(Duration(days: 365)),
-                            );
-                            if (picked != null) {
-                              setState(() => endDate = picked);
-                            }
-                          },
-                        ),
-                      ),
-                    ],
-                  ),
-                ),
-                SizedBox(height: 20),
-
-                // Attachment Section
-                Container(
-                  decoration: BoxDecoration(
-                    color: Colors.white,
-                    borderRadius: BorderRadius.circular(12),
-                    border: Border.all(color: Colors.grey[200]!),
-                  ),
-                  padding: EdgeInsets.all(16),
-                  child: Column(
-                    crossAxisAlignment: CrossAxisAlignment.start,
-                    children: [
-                      Text(
-                        'Attachment (Optional)',
-                        style: TextStyle(
-                          fontSize: 14,
-                          fontWeight: FontWeight.w600,
-                        ),
-                      ),
-                      SizedBox(height: 16),
-                      Container(
-                        decoration: BoxDecoration(
-                          border: Border.all(
-                            color: Colors.grey[400]!,
-                            style: BorderStyle.solid,
-                            width: 2,
-                          ),
-                          borderRadius: BorderRadius.circular(12),
-                        ),
-                        padding: EdgeInsets.symmetric(
-                          vertical: 32,
-                          horizontal: 16,
-                        ),
-                        child: Column(
-                          children: [
-                            Icon(
-                              Icons.cloud_upload_outlined,
-                              size: 48,
-                              color: Colors.grey[400],
-                            ),
-                            SizedBox(height: 16),
-                            Text(
-                              'Drag and drop your file here, or',
-                              style: TextStyle(
-                                fontSize: 14,
-                                color: Colors.grey[600],
-                              ),
-                            ),
-                            SizedBox(height: 12),
-                            ElevatedButton(
-                              onPressed: () async {
-                                await _pickFile();
-                              },
-                              style: ElevatedButton.styleFrom(
-                                backgroundColor: Colors.white,
-                                foregroundColor: Colors.black,
-                                side: BorderSide(color: Colors.grey[300]!),
-                                padding: EdgeInsets.symmetric(
-                                  horizontal: 20,
-                                  vertical: 10,
-                                ),
-                              ),
-                              child: Text('Browse Files'),
-                            ),
-                            SizedBox(height: 12),
-                            Text(
-                              'PDF, DOC, DOCX, JPG, PNG (Max 5MB)',
-                              style: TextStyle(
-                                fontSize: 12,
-                                color: Colors.grey[500],
-                              ),
-                            ),
-                          ],
-                        ),
-                      ),
-                      if (selectedFileName != null) ...[
-                        SizedBox(height: 12),
-                        Container(
-                          decoration: BoxDecoration(
-                            color: Colors.grey[100],
-                            borderRadius: BorderRadius.circular(8),
-                          ),
-                          padding: EdgeInsets.symmetric(
-                            horizontal: 12,
-                            vertical: 8,
-                          ),
-                          child: Row(
-                            children: [
-                              Icon(
-                                Icons.insert_drive_file,
-                                size: 20,
-                                color: Colors.grey[600],
-                              ),
-                              SizedBox(width: 8),
-                              Expanded(
-                                child: Text(
-                                  selectedFileName!,
-                                  style: TextStyle(fontSize: 12),
-                                ),
-                              ),
-                              GestureDetector(
-                                onTap: () => setState(() {
-                                  selectedFileName = null;
-                                  _selectedFile = null;
-                                }),
-                                child: Icon(
-                                  Icons.close,
-                                  size: 18,
-                                  color: Colors.grey[600],
-                                ),
-                              ),
-                            ],
-                          ),
-                        ),
-                      ],
-                    ],
-                  ),
-                ),
-                SizedBox(height: 20),
-
-                // Submit Button
-                SizedBox(
-                  width: double.infinity,
-                  child: ElevatedButton.icon(
-                    onPressed: () async {
-                      await _submitLeaveRequest();
-                    },
-                    icon: Icon(Icons.send),
-                    label: Text('Submit Leave Request'),
-                    style: ElevatedButton.styleFrom(
-                      backgroundColor: Colors.yellow[600],
-                      foregroundColor: Colors.black,
-                      padding: EdgeInsets.symmetric(vertical: 16),
-                      textStyle: TextStyle(
-                        fontSize: 16,
-                        fontWeight: FontWeight.w600,
-                      ),
-                    ),
-                  ),
-                ),
-                SizedBox(height: 24),
-
-                // Leave History Section
-                Container(
-                  decoration: BoxDecoration(
-                    color: Colors.white,
-                    borderRadius: BorderRadius.circular(12),
-                    border: Border.all(color: Colors.grey[200]!),
-                  ),
-                  padding: EdgeInsets.all(16),
-                  child: Column(
-                    crossAxisAlignment: CrossAxisAlignment.start,
-                    children: [
-                      Row(
-                        children: [
-                          Icon(Icons.description, size: 20),
-                          SizedBox(width: 8),
-                          Text(
-                            'Leave History',
-                            style: TextStyle(
-                              fontSize: 16,
-                              fontWeight: FontWeight.bold,
-                            ),
-                          ),
-                        ],
-                      ),
-                      SizedBox(height: 16),
-                      ListView.separated(
-                        shrinkWrap: true,
-                        physics: NeverScrollableScrollPhysics(),
-                        itemCount: leaveHistory.length,
-                        separatorBuilder: (context, index) =>
-                            Divider(height: 20),
-                        itemBuilder: (context, index) {
-                          final leave = leaveHistory[index];
-                          final statusLower = (leave['status'] ?? '')
-                              .toString()
-                              .toLowerCase();
-                          final isApproved = statusLower == 'approved';
-                          final isPending = statusLower == 'pending';
-
-                          return Column(
-                            crossAxisAlignment: CrossAxisAlignment.start,
-                            children: [
-                              Row(
-                                mainAxisAlignment:
-                                    MainAxisAlignment.spaceBetween,
-                                children: [
-                                  Expanded(
-                                    child: Column(
-                                      crossAxisAlignment:
-                                          CrossAxisAlignment.start,
-                                      children: [
-                                        Text(
-                                          leave['dateRange'] ?? '',
-                                          style: TextStyle(
-                                            fontSize: 14,
-                                            fontWeight: FontWeight.w600,
-                                          ),
-                                        ),
-                                        SizedBox(height: 4),
-                                        Text(
-                                          leave['days'] ?? '',
-                                          style: TextStyle(
-                                            fontSize: 12,
-                                            color: Colors.grey[600],
-                                          ),
-                                        ),
-                                      ],
-                                    ),
-                                  ),
-                                  Container(
-                                    padding: EdgeInsets.symmetric(
-                                      horizontal: 12,
-                                      vertical: 4,
-                                    ),
-                                    decoration: BoxDecoration(
-                                      color: isApproved
-                                          ? Colors.green[100]
-                                          : isPending
-                                          ? Colors.yellow[100]
-                                          : Colors.red[100],
-                                      borderRadius: BorderRadius.circular(20),
-                                    ),
-                                    child: Row(
-                                      mainAxisSize: MainAxisSize.min,
-                                      children: [
-                                        Icon(
-                                          isApproved
-                                              ? Icons.check_circle
-                                              : isPending
-                                              ? Icons.access_time
-                                              : Icons.cancel,
-                                          size: 16,
-                                          color: isApproved
-                                              ? Colors.green
-                                              : isPending
-                                              ? Colors.orange
-                                              : Colors.red,
-                                        ),
-                                        SizedBox(width: 4),
-                                        Text(
-                                          leave['status'] ?? '',
-                                          style: TextStyle(
-                                            fontSize: 12,
-                                            fontWeight: FontWeight.w600,
-                                            color: isApproved
-                                                ? Colors.green
-                                                : isPending
-                                                ? Colors.orange
-                                                : Colors.red,
-                                          ),
-                                        ),
-                                      ],
-                                    ),
-                                  ),
-                                ],
-                              ),
-                              SizedBox(height: 12),
-                              Container(
-                                padding: EdgeInsets.symmetric(
-                                  horizontal: 8,
-                                  vertical: 4,
-                                ),
-                                decoration: BoxDecoration(
-                                  color: Colors.blue[100],
-                                  borderRadius: BorderRadius.circular(4),
-                                ),
-                                child: Text(
-                                  leave['leaveType'] ?? '',
-                                  style: TextStyle(
-                                    fontSize: 12,
-                                    color: Colors.blue[700],
-                                    fontWeight: FontWeight.w500,
-                                  ),
-                                ),
-                              ),
-                              SizedBox(height: 8),
-                              if (leave['attachmentUrl'] != null)
-                                TextButton.icon(
-                                  onPressed: () => _openAttachment(
-                                    leave['attachmentUrl'] as String,
-                                  ),
-                                  icon: const Icon(Icons.insert_drive_file),
-                                  label: Text(
-                                    leave['attachmentName'] ??
-                                        leave['attachment'] ??
-                                        'View attachment',
-                                    style: const TextStyle(fontSize: 12),
-                                  ),
-                                ),
-                              SizedBox(height: 8),
-                              Row(
-                                children: [
-                                  Icon(
-                                    Icons.schedule,
-                                    size: 14,
-                                    color: Colors.grey[600],
-                                  ),
-                                  SizedBox(width: 4),
-                                  Text(
-                                    'Applied on ${leave['appliedDate'] ?? ''}',
-                                    style: TextStyle(
-                                      fontSize: 12,
-                                      color: Colors.grey[600],
-                                    ),
-                                  ),
-                                ],
-                              ),
-                            ],
-                          );
-                        },
-                      ),
-                    ],
-                  ),
-                ),
-                SizedBox(height: 20),
-              ],
-            ),
-          ),
-        ),
-      ),
-    );
-  }
-
-  String _formatDate(DateTime? d) {
-    if (d == null) return '';
-    final months = [
-      '',
-      'Jan',
-      'Feb',
-      'Mar',
-      'Apr',
-      'May',
-      'Jun',
-      'Jul',
-      'Aug',
-      'Sep',
-      'Oct',
-      'Nov',
-      'Dec',
-    ];
-    return '${months[d.month]} ${d.day}, ${d.year}';
   }
 
   @override
@@ -918,45 +170,57 @@ class _LeaveScreenState extends State<LeaveScreen> {
     final user = FirebaseAuth.instance.currentUser;
     if (user == null) return;
 
-    // load leave balances from user doc; initialize defaults to 1 if not present
-    final userDoc = await FirebaseFirestore.instance
-        .collection('users')
-        .doc(user.uid)
-        .get();
-    if (userDoc.exists) {
-      final data = userDoc.data();
-      if (data != null && data['leaveBalances'] is Map) {
-        final Map balances = data['leaveBalances'];
-        if (mounted) {
-          setState(() {
-            // Reset negative balances to default (1)
-            final annualBalance = (balances['Annual'] as int?) ?? 1;
-            final compassionateBalance =
-                (balances['Compassionate'] as int?) ?? 1;
-            leaveBalances['Annual'] = annualBalance < 0 ? 1 : annualBalance;
-            leaveBalances['Compassionate'] = compassionateBalance < 0
-                ? 1
-                : compassionateBalance;
-          });
-        }
-        // Persist corrected balances if any were negative
-        final annualBalance = (balances['Annual'] as int?) ?? 1;
-        final compassionateBalance = (balances['Compassionate'] as int?) ?? 1;
-        if (annualBalance < 0 || compassionateBalance < 0) {
-          await FirebaseFirestore.instance
-              .collection('users')
-              .doc(user.uid)
-              .set({
-                'leaveBalances': {
-                  'Annual': annualBalance < 0 ? 1 : annualBalance,
-                  'Compassionate': compassionateBalance < 0
-                      ? 1
-                      : compassionateBalance,
-                },
-              }, SetOptions(merge: true));
+    try {
+      // load leave balances from user doc; initialize defaults to 1 if not present
+      final userDoc = await FirebaseFirestore.instance
+          .collection('users')
+          .doc(user.uid)
+          .get();
+      if (userDoc.exists) {
+        final data = userDoc.data();
+        if (data != null && data['leaveBalances'] is Map) {
+          final Map balances = data['leaveBalances'];
+          if (mounted) {
+            setState(() {
+              // Reset negative balances to default (1)
+              final annualBalance = (balances['Annual'] as int?) ?? 1;
+              final compassionateBalance =
+                  (balances['Compassionate'] as int?) ?? 1;
+              leaveBalances['Annual'] = annualBalance < 0 ? 1 : annualBalance;
+              leaveBalances['Compassionate'] = compassionateBalance < 0
+                  ? 1
+                  : compassionateBalance;
+            });
+          }
+          // Persist corrected balances if any were negative
+          final annualBalance = (balances['Annual'] as int?) ?? 1;
+          final compassionateBalance = (balances['Compassionate'] as int?) ?? 1;
+          if (annualBalance < 0 || compassionateBalance < 0) {
+            await FirebaseFirestore.instance
+                .collection('users')
+                .doc(user.uid)
+                .set({
+                  'leaveBalances': {
+                    'Annual': annualBalance < 0 ? 1 : annualBalance,
+                    'Compassionate': compassionateBalance < 0
+                        ? 1
+                        : compassionateBalance,
+                  },
+                }, SetOptions(merge: true));
+          }
+        } else {
+          // Initialize default balances if not present
+          if (mounted) {
+            setState(() {
+              leaveBalances = {'Annual': 1, 'Compassionate': 1};
+            });
+          }
+          await FirebaseFirestore.instance.collection('users').doc(user.uid).set({
+            'leaveBalances': {'Annual': 1, 'Compassionate': 1},
+          }, SetOptions(merge: true));
         }
       } else {
-        // Initialize default balances if not present
+        // Create user doc with default balances
         if (mounted) {
           setState(() {
             leaveBalances = {'Annual': 1, 'Compassionate': 1};
@@ -964,18 +228,11 @@ class _LeaveScreenState extends State<LeaveScreen> {
         }
         await FirebaseFirestore.instance.collection('users').doc(user.uid).set({
           'leaveBalances': {'Annual': 1, 'Compassionate': 1},
-        }, SetOptions(merge: true));
-      }
-    } else {
-      // Create user doc with default balances
-      if (mounted) {
-        setState(() {
-          leaveBalances = {'Annual': 1, 'Compassionate': 1};
         });
       }
-      await FirebaseFirestore.instance.collection('users').doc(user.uid).set({
-        'leaveBalances': {'Annual': 1, 'Compassionate': 1},
-      });
+    } catch (e) {
+      // e.g. the security rules refuse a balance write; balances still load below.
+      debugPrint('Leave balance setup skipped: $e');
     }
 
     // Real-time listener for balance updates
@@ -1028,7 +285,7 @@ class _LeaveScreenState extends State<LeaveScreen> {
                   if (raw.isEmpty) return '';
                   try {
                     final dt = DateTime.parse(raw);
-                    return _formatDate(dt);
+                    return formatDate(dt);
                   } catch (_) {
                     return raw.split('T').first;
                   }
@@ -1036,14 +293,16 @@ class _LeaveScreenState extends State<LeaveScreen> {
 
                 return {
                   'dateRange': (startDate != null && endDate != null)
-                      ? '${_formatDate(startDate)} - ${_formatDate(endDate)}'
+                      ? formatDateRange(startDate, endDate)
                       : '${startDateStr ?? ''} - ${endDateStr ?? ''}',
                   'days': (startDate != null && endDate != null)
-                      ? '${endDate.difference(startDate).inDays + 1} day(s)'
+                      ? _daysLabel(endDate.difference(startDate).inDays + 1)
                       : '',
                   'leaveType': m['leaveType'] ?? '',
                   'status': m['status'] ?? '',
                   'appliedDate': formatApplied(m['appliedDate'] ?? ''),
+                  'ref': d.reference,
+                  'attachmentId': m['attachmentId'],
                   'attachmentUrl': m['attachmentUrl'],
                   'attachmentName':
                       m['attachmentName'] ??
@@ -1061,25 +320,400 @@ class _LeaveScreenState extends State<LeaveScreen> {
   void dispose() {
     _leaveSub?.cancel();
     _balanceSub?.cancel();
+    _reasonController.dispose();
     super.dispose();
   }
 
-  Future<void> _openAttachment(String url) async {
-    try {
-      final uri = Uri.parse(url);
-      if (!await launchUrl(uri, mode: LaunchMode.externalApplication)) {
-        if (mounted) {
-          ScaffoldMessenger.of(context).showSnackBar(
-            const SnackBar(content: Text('Could not open attachment')),
-          );
-        }
-      }
-    } catch (_) {
-      if (mounted) {
-        ScaffoldMessenger.of(context).showSnackBar(
-          const SnackBar(content: Text('Could not open attachment')),
+  Future<void> _openAttachment(Map<String, dynamic> leave) => openLeaveAttachment(
+        context,
+        leaveRef: leave['ref'] as DocumentReference,
+        attachmentId: leave['attachmentId'] as String?,
+        legacyUrl: leave['attachmentUrl'] as String?,
+        name: leave['attachmentName'] as String?,
+      );
+
+
+  static String _daysLabel(int n) => '$n day${n == 1 ? '' : 's'}';
+
+  int? get _daysRequested =>
+      (startDate != null && endDate != null) ? endDate!.difference(startDate!).inDays + 1 : null;
+
+  Future<void> _pickStart() async {
+    final now = DateTime.now();
+    final picked = await showDatePicker(
+      context: context,
+      initialDate: startDate ?? now,
+      firstDate: DateTime(now.year, now.month, now.day),
+      lastDate: now.add(const Duration(days: 365)),
+    );
+    if (picked == null) return;
+    setState(() {
+      startDate = picked;
+      // Keep the range valid if the new start is after the chosen end.
+      if (endDate != null && endDate!.isBefore(picked)) endDate = null;
+    });
+  }
+
+  Future<void> _pickEnd() async {
+    final now = DateTime.now();
+    final first = startDate ?? DateTime(now.year, now.month, now.day);
+    final picked = await showDatePicker(
+      context: context,
+      initialDate: endDate ?? first,
+      firstDate: first,
+      lastDate: now.add(const Duration(days: 365)),
+    );
+    if (picked != null) setState(() => endDate = picked);
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final pad = MamsSpace.pagePadding(context);
+    return LayoutBuilder(
+      builder: (context, constraints) {
+        final wide = constraints.maxWidth >= 900;
+        final form = _formPanel();
+        final history = _historyPanel();
+        return ListView(
+          padding: EdgeInsets.all(pad),
+          children: [
+            _balanceTiles(),
+            const SizedBox(height: MamsSpace.xxl),
+            if (wide)
+              Row(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Expanded(flex: 5, child: form),
+                  const SizedBox(width: MamsSpace.xxl),
+                  Expanded(flex: 6, child: history),
+                ],
+              )
+            else ...[
+              form,
+              const SizedBox(height: MamsSpace.lg),
+              history,
+            ],
+          ],
         );
-      }
+      },
+    );
+  }
+
+  Widget _balanceTiles() {
+    return Row(
+      children: [
+        Expanded(
+          child: StatTile(
+            label: 'Annual leave',
+            value: '${leaveBalances['Annual'] ?? 0}',
+            icon: LucideIcons.calendarDays,
+            hint: 'Days left',
+          ),
+        ),
+        const SizedBox(width: MamsSpace.lg),
+        Expanded(
+          child: StatTile(
+            label: 'Compassionate',
+            value: '${leaveBalances['Compassionate'] ?? 0}',
+            icon: LucideIcons.heartHandshake,
+            hint: 'Days left',
+          ),
+        ),
+      ],
+    );
+  }
+
+  Widget _label(String text) => Padding(
+        padding: const EdgeInsets.only(bottom: MamsSpace.sm),
+        child: Text(text, style: MamsText.body(weight: FontWeight.w600)),
+      );
+
+  Widget _formPanel() {
+    final days = _daysRequested;
+    final balanceKey = (selectedLeaveType ?? '').toLowerCase().contains('annual') ? 'Annual' : 'Compassionate';
+    final balance = leaveBalances[balanceKey] ?? 0;
+    final overBalance = selectedLeaveType != null && days != null && days > balance;
+
+    return MamsPanel(
+      title: 'Apply for leave',
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          _label('Leave type'),
+          DropdownButtonFormField<String>(
+            initialValue: selectedLeaveType,
+            hint: Text(
+              'Select leave type',
+              style: MamsText.body(weight: FontWeight.w400, color: MamsColors.mutedText),
+            ),
+            style: MamsText.body(weight: FontWeight.w600),
+            icon: const Icon(LucideIcons.chevronDown, size: 18),
+            borderRadius: BorderRadius.circular(MamsRadius.control),
+            items: [
+              for (final type in leaveTypes) DropdownMenuItem(value: type, child: Text(type)),
+            ],
+            onChanged: (value) => setState(() => selectedLeaveType = value),
+          ),
+          const SizedBox(height: MamsSpace.lg),
+          Row(
+            children: [
+              Expanded(
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.stretch,
+                  children: [
+                    _label('Start date'),
+                    _DateField(value: startDate, hint: 'Select', onTap: _pickStart),
+                  ],
+                ),
+              ),
+              const SizedBox(width: MamsSpace.md),
+              Expanded(
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.stretch,
+                  children: [
+                    _label('End date'),
+                    _DateField(value: endDate, hint: 'Select', onTap: _pickEnd),
+                  ],
+                ),
+              ),
+            ],
+          ),
+          if (days != null) ...[
+            const SizedBox(height: MamsSpace.sm),
+            Text(
+              selectedLeaveType == null
+                  ? '${_daysLabel(days)} selected'
+                  : '${_daysLabel(days)} · ${overBalance ? 'only $balance left' : '${balance - days} left after this'}',
+              style: MamsText.body(
+                size: 12,
+                weight: FontWeight.w500,
+                color: overBalance ? MamsColors.danger : MamsColors.mutedText,
+              ),
+            ),
+          ],
+          const SizedBox(height: MamsSpace.lg),
+          _label('Reason (optional)'),
+          TextField(
+            controller: _reasonController,
+            minLines: 2,
+            maxLines: 4,
+            textCapitalization: TextCapitalization.sentences,
+            decoration: const InputDecoration(hintText: 'e.g. Family event in Kuching'),
+          ),
+          const SizedBox(height: MamsSpace.lg),
+          _label('Attachment (optional)'),
+          _attachmentPicker(),
+          const SizedBox(height: MamsSpace.xxl),
+          GoldButton(
+            label: _submitting ? 'Submitting…' : 'Submit request',
+            icon: LucideIcons.send,
+            loading: _submitting,
+            expand: true,
+            onPressed: _preparingFile ? null : _submitLeaveRequest,
+          ),
+        ],
+      ),
+    );
+  }
+
+  Widget _attachmentPicker() {
+    final muted = MamsText.body(size: 12, weight: FontWeight.w400, color: MamsColors.mutedText);
+
+    if (_preparingFile) {
+      return Container(
+        padding: const EdgeInsets.all(MamsSpace.lg),
+        decoration: BoxDecoration(
+          color: MamsColors.muted,
+          borderRadius: BorderRadius.circular(MamsRadius.control),
+        ),
+        child: Row(
+          children: [
+            const SizedBox(width: 20, height: 20, child: CircularProgressIndicator(strokeWidth: 2)),
+            const SizedBox(width: MamsSpace.md),
+            Expanded(child: Text('Preparing file…', style: MamsText.body(size: 13, weight: FontWeight.w600))),
+          ],
+        ),
+      );
     }
+
+    final file = _attachment;
+    if (file != null) {
+      final isPdf = file.contentType == 'application/pdf';
+      final detail = file.wasResized
+          ? '${LeaveAttachments.formatSize(file.bytes.length)} · resized from ${LeaveAttachments.formatSize(file.originalSize!)}'
+          : LeaveAttachments.formatSize(file.bytes.length);
+      return Container(
+        padding: const EdgeInsets.symmetric(horizontal: MamsSpace.md, vertical: MamsSpace.sm),
+        decoration: BoxDecoration(
+          color: MamsColors.muted,
+          borderRadius: BorderRadius.circular(MamsRadius.control),
+          border: Border.all(color: MamsColors.border),
+        ),
+        child: Row(
+          children: [
+            if (isPdf)
+              const IconTile(LucideIcons.fileText, size: 40)
+            else
+              ClipRRect(
+                borderRadius: BorderRadius.circular(MamsRadius.chip),
+                child: Image.memory(file.bytes, width: 40, height: 40, fit: BoxFit.cover),
+              ),
+            const SizedBox(width: MamsSpace.md),
+            Expanded(
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Text(
+                    file.name,
+                    overflow: TextOverflow.ellipsis,
+                    style: MamsText.body(size: 13, weight: FontWeight.w600),
+                  ),
+                  Text(detail, style: muted),
+                ],
+              ),
+            ),
+            IconButton(
+              tooltip: 'Remove file',
+              onPressed: () => setState(() => _attachment = null),
+              icon: const Icon(LucideIcons.x, size: 18, color: MamsColors.mutedText),
+            ),
+          ],
+        ),
+      );
+    }
+
+    return InkWell(
+      onTap: _pickFile,
+      borderRadius: BorderRadius.circular(MamsRadius.control),
+      child: Container(
+        padding: const EdgeInsets.symmetric(vertical: MamsSpace.xl, horizontal: MamsSpace.lg),
+        decoration: BoxDecoration(
+          color: MamsColors.background,
+          borderRadius: BorderRadius.circular(MamsRadius.control),
+          border: Border.all(color: MamsColors.border, width: 1.5),
+        ),
+        child: Column(
+          children: [
+            const IconTile(LucideIcons.upload, size: 40),
+            const SizedBox(height: MamsSpace.sm),
+            Text('Attach a file', style: MamsText.body(weight: FontWeight.w600)),
+            const SizedBox(height: 2),
+            Text(
+              'PDF up to ${LeaveAttachments.formatSize(LeaveAttachments.maxBytes)}, or a photo (resized automatically)',
+              textAlign: TextAlign.center,
+              style: muted,
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+
+  Widget _historyPanel() {
+    return MamsPanel(
+      title: 'Your requests',
+      child: leaveHistory.isEmpty
+          ? const EmptyState(
+              icon: LucideIcons.calendarDays,
+              title: 'No leave requests yet',
+              message: 'Requests you submit will appear here.',
+            )
+          : DividedColumn(
+              children: [
+                for (final leave in leaveHistory) _LeaveRow(leave: leave, onOpenAttachment: _openAttachment),
+              ],
+            ),
+    );
+  }
+}
+
+class _DateField extends StatelessWidget {
+  const _DateField({required this.value, required this.hint, required this.onTap});
+
+  final DateTime? value;
+  final String hint;
+  final VoidCallback onTap;
+
+  @override
+  Widget build(BuildContext context) {
+    return InkWell(
+      onTap: onTap,
+      borderRadius: BorderRadius.circular(MamsRadius.control),
+      child: InputDecorator(
+        decoration: const InputDecoration(
+          prefixIcon: Icon(LucideIcons.calendar, size: 18, color: MamsColors.mutedText),
+        ),
+        child: Text(
+          value == null ? hint : formatDate(value!),
+          style: MamsText.body(
+            weight: value == null ? FontWeight.w400 : FontWeight.w600,
+            color: value == null ? MamsColors.mutedText : MamsColors.foreground,
+          ),
+        ),
+      ),
+    );
+  }
+}
+
+class _LeaveRow extends StatelessWidget {
+  const _LeaveRow({required this.leave, required this.onOpenAttachment});
+
+  final Map<String, dynamic> leave;
+  final void Function(Map<String, dynamic> leave) onOpenAttachment;
+
+  @override
+  Widget build(BuildContext context) {
+    final muted = MamsText.body(size: 12, weight: FontWeight.w400, color: MamsColors.mutedText);
+    final hasAttachment = leave['attachmentId'] != null || leave['attachmentUrl'] != null;
+    final days = (leave['days'] ?? '').toString();
+    return Padding(
+      padding: const EdgeInsets.symmetric(vertical: MamsSpace.md),
+      child: Row(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          const IconTile(LucideIcons.calendarDays, size: 36),
+          const SizedBox(width: MamsSpace.md),
+          Expanded(
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Text(
+                  '${leave['leaveType'] ?? 'Leave'}${days.isEmpty ? '' : ' · $days'}',
+                  style: MamsText.body(weight: FontWeight.w600),
+                ),
+                const SizedBox(height: 2),
+                Text((leave['dateRange'] ?? '').toString(), style: muted),
+                if ((leave['appliedDate'] ?? '').toString().isNotEmpty)
+                  Text('Applied ${leave['appliedDate']}', style: muted),
+                if (hasAttachment)
+                  Padding(
+                    padding: const EdgeInsets.only(top: 4),
+                    child: InkWell(
+                      onTap: () => onOpenAttachment(leave),
+                      child: Row(
+                        mainAxisSize: MainAxisSize.min,
+                        children: [
+                          const Icon(LucideIcons.paperclip, size: 12, color: MamsColors.onAccent),
+                          const SizedBox(width: 4),
+                          Flexible(
+                            child: Text(
+                              (leave['attachmentName'] ?? 'View attachment').toString(),
+                              overflow: TextOverflow.ellipsis,
+                              style: MamsText.body(size: 12, weight: FontWeight.w600, color: MamsColors.onAccent)
+                                  .copyWith(decoration: TextDecoration.underline),
+                            ),
+                          ),
+                        ],
+                      ),
+                    ),
+                  ),
+              ],
+            ),
+          ),
+          const SizedBox(width: MamsSpace.sm),
+          StatusPill.fromText((leave['status'] ?? 'Pending').toString()),
+        ],
+      ),
+    );
   }
 }

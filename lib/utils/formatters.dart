@@ -1,0 +1,72 @@
+/// Date and time helpers shared across screens.
+library;
+
+const _weekdays = ['Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday', 'Sunday'];
+const _months = [
+  'January', 'February', 'March', 'April', 'May', 'June',
+  'July', 'August', 'September', 'October', 'November', 'December',
+];
+
+/// "Monday, 7 December 2026".
+String formatLongDate(DateTime d) =>
+    '${_weekdays[d.weekday - 1]}, ${d.day} ${_months[d.month - 1]} ${d.year}';
+
+/// "7 Dec 2026".
+String formatDate(DateTime d) => '${d.day} ${_months[d.month - 1].substring(0, 3)} ${d.year}';
+
+/// "Mon, 7 Dec".
+String formatShortDate(DateTime d) =>
+    '${_weekdays[d.weekday - 1].substring(0, 3)}, ${d.day} ${_months[d.month - 1].substring(0, 3)}';
+
+/// "7 Dec – 9 Dec 2026", or "7 Dec 2026" for a single day.
+String formatDateRange(DateTime start, DateTime end) {
+  final sameDay = start.year == end.year && start.month == end.month && start.day == end.day;
+  if (sameDay) return formatDate(start);
+  final startText = '${start.day} ${_months[start.month - 1].substring(0, 3)}'
+      '${start.year == end.year ? '' : ' ${start.year}'}';
+  return '$startText – ${formatDate(end)}';
+}
+
+/// "Monday" for 1 ... "Sunday" for 7.
+String weekdayName(int weekday) => _weekdays[weekday - 1];
+
+/// Parses the "08:24 AM" strings stored on attendance records into today's date.
+DateTime? parseClockTime(String? text) {
+  if (text == null) return null;
+  try {
+    final parts = text.trim().split(' ');
+    if (parts.length != 2) return null;
+    final hm = parts[0].split(':');
+    if (hm.length != 2) return null;
+    var hour = int.parse(hm[0]);
+    final minute = int.parse(hm[1]);
+    final period = parts[1].toUpperCase();
+    if (period == 'PM' && hour != 12) hour += 12;
+    if (period == 'AM' && hour == 12) hour = 0;
+    final now = DateTime.now();
+    return DateTime(now.year, now.month, now.day, hour, minute);
+  } catch (_) {
+    return null;
+  }
+}
+
+/// "8h 12m" between two stored clock times, or null if either is missing.
+String? workedDuration(String? checkIn, String? checkOut) {
+  final a = parseClockTime(checkIn);
+  final b = parseClockTime(checkOut);
+  if (a == null || b == null) return null;
+  final diff = b.difference(a);
+  if (diff.isNegative) return null;
+  return '${diff.inHours}h ${diff.inMinutes % 60}m';
+}
+
+/// "just now", "5 min ago", "3 hours ago", "2 days ago", "1 week ago".
+String timeAgo(DateTime then) {
+  final diff = DateTime.now().difference(then);
+  if (diff.inSeconds < 60) return 'just now';
+  if (diff.inMinutes < 60) return '${diff.inMinutes} min ago';
+  if (diff.inHours < 24) return '${diff.inHours} hour${diff.inHours > 1 ? 's' : ''} ago';
+  if (diff.inDays < 7) return '${diff.inDays} day${diff.inDays > 1 ? 's' : ''} ago';
+  final weeks = (diff.inDays / 7).floor();
+  return '$weeks week${weeks > 1 ? 's' : ''} ago';
+}

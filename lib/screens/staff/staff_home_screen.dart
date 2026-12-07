@@ -1,8 +1,12 @@
+import 'dart:async';
+
 import 'package:cloud_firestore/cloud_firestore.dart';
 import 'package:firebase_auth/firebase_auth.dart';
 import 'package:flutter/material.dart';
 import 'package:lucide_icons_flutter/lucide_icons.dart';
 
+import '../../services/leave_notifications.dart';
+import '../../utils/formatters.dart';
 import '../../widgets/app_shell.dart';
 import 'clock_screen.dart';
 import 'leave_screen.dart';
@@ -19,6 +23,8 @@ class StaffHomeScreen extends StatefulWidget {
 class _StaffHomeScreenState extends State<StaffHomeScreen> {
   String _name = '';
   String _staffId = '';
+  bool _hasUnread = false;
+  StreamSubscription<List<LeaveNotification>>? _unreadSub;
 
   // Built once so the tabs keep their state when the shell rebuilds.
   final _clock = const ClockScreen();
@@ -29,6 +35,18 @@ class _StaffHomeScreenState extends State<StaffHomeScreen> {
   void initState() {
     super.initState();
     _loadUser();
+    _unreadSub = LeaveNotifications.unread().listen(
+      (items) {
+        if (mounted) setState(() => _hasUnread = items.isNotEmpty);
+      },
+      onError: (Object e) => debugPrint('Unread notifications error: $e'),
+    );
+  }
+
+  @override
+  void dispose() {
+    _unreadSub?.cancel();
+    super.dispose();
   }
 
   Future<void> _loadUser() async {
@@ -58,12 +76,7 @@ class _StaffHomeScreenState extends State<StaffHomeScreen> {
 
   void _openNotifications() {
     Navigator.of(context).push(
-      MaterialPageRoute(
-        builder: (_) => Scaffold(
-          appBar: AppBar(title: const Text('Notifications')),
-          body: const NotificationsScreen(),
-        ),
-      ),
+      MaterialPageRoute(builder: (_) => const NotificationsScreen()),
     );
   }
 
@@ -76,6 +89,7 @@ class _StaffHomeScreenState extends State<StaffHomeScreen> {
       userSubtitle: _staffId.isEmpty ? 'Staff' : 'Staff ID $_staffId',
       onSignOut: _signOut,
       onNotifications: _openNotifications,
+      hasUnreadNotifications: _hasUnread,
       destinations: [
         ShellDestination(
           icon: LucideIcons.fingerprint,
@@ -101,14 +115,4 @@ class _StaffHomeScreenState extends State<StaffHomeScreen> {
       ],
     );
   }
-}
-
-/// "Monday, 7 December 2026".
-String formatLongDate(DateTime d) {
-  const days = ['Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday', 'Sunday'];
-  const months = [
-    'January', 'February', 'March', 'April', 'May', 'June',
-    'July', 'August', 'September', 'October', 'November', 'December',
-  ];
-  return '${days[d.weekday - 1]}, ${d.day} ${months[d.month - 1]} ${d.year}';
 }

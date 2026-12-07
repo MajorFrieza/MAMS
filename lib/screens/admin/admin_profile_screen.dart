@@ -1,3 +1,4 @@
+import '../../services/leave_attachments.dart';
 import 'package:flutter/material.dart';
 import 'package:cloud_firestore/cloud_firestore.dart';
 import 'package:firebase_auth/firebase_auth.dart';
@@ -216,6 +217,13 @@ class _AdminProfileScreenState extends State<AdminProfileScreen> {
   }) async {
     FirebaseApp? secondary;
     try {
+      // Staff IDs are how people sign in, so each one must be unique.
+      final loginIdRef =
+          FirebaseFirestore.instance.collection('loginIds').doc(staffId);
+      if ((await loginIdRef.get()).exists) {
+        return 'Staff ID $staffId is already in use.';
+      }
+
       secondary = await Firebase.initializeApp(
         name: 'secondary',
         options: DefaultFirebaseOptions.currentPlatform,
@@ -248,6 +256,9 @@ class _AdminProfileScreenState extends State<AdminProfileScreen> {
         'joinDate': DateTime.now().toIso8601String(),
         'leaveBalances': {'Annual': 0, 'Compassionate': 0},
       }, SetOptions(merge: true));
+
+      // Lets the login screen find this email from the Staff ID.
+      await loginIdRef.set({'email': email, 'uid': uid, 'role': 'staff'});
 
       await auth.signOut();
       await secondary.delete();
@@ -434,10 +445,19 @@ class _AdminProfileScreenState extends State<AdminProfileScreen> {
       // Delete leaveRequests subcollection
       final leaveSnap = await userRef.collection('leaveRequests').get();
       for (final doc in leaveSnap.docs) {
+        // Attachments live under each request; delete them first so they
+        // don't linger in the database using up free-tier space.
+        await LeaveAttachments.deleteAll(doc.reference);
         await doc.reference.delete();
       }
-      // Delete user doc
+      // Delete user doc and the sign-in lookup for their Staff ID
       await userRef.delete();
+      if (staff.staffId.isNotEmpty) {
+        await FirebaseFirestore.instance
+            .collection('loginIds')
+            .doc(staff.staffId)
+            .delete();
+      }
       return 'Staff ${staff.displayName} deleted.';
     } catch (e) {
       return 'Error deleting staff: $e';

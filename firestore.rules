@@ -1,0 +1,98 @@
+rules_version = '2';
+
+// MAMS Firestore security rules.
+//
+// Data layout:
+//   loginIds/{staffOrAdminId}            -> { email, uid }  (Staff ID -> email, for sign-in)
+//   users/{uid}                          -> profile, role ('staff' | 'admin'), leaveBalances
+//   users/{uid}/attendance/{recordId}    -> one record per day
+//   users/{uid}/leaveRequests/{requestId}
+//   users/{uid}/leaveRequests/{requestId}/attachments/{id} -> file bytes (<= ~900 KB)
+//
+// Staff can read and write only their own data. Admins can read and write
+// everything. Nobody can make themselves an admin.
+
+service cloud.firestore {
+  match /databases/{database}/documents {
+
+    function signedIn() {
+      return request.auth != null;
+    }
+
+    function isOwner(uid) {
+      return signedIn() && request.auth.uid == uid;
+    }
+
+    function isAdmin() {
+      return signedIn()
+        && exists(/databases/$(database)/documents/users/$(request.auth.uid))
+        && get(/databases/$(database)/documents/users/$(request.auth.uid)).data.role == 'admin';
+    }
+
+    // True if this write leaves the given fields exactly as they were.
+    function unchanged(fields) {
+      return !request.resource.data.diff(resource.data).affectedKeys().hasAny(fields);
+    }
+
+    // Sign-in lookup. The login screen reads one ID before the user is signed
+    // in, so single-document reads are public. Listing is not, so nobody can
+    // download the whole staff list.
+    match /loginIds/{id} {
+      allow get: if true;
+      allow list: if isAdmin();
+      allow write: if isAdmin();
+    }
+
+    match /users/{uid} {
+      allow read: if isOwner(uid) || isAdmin();
+
+      // Admins create staff accounts. Staff never create or delete their own doc.
+      allow create, delete: if isAdmin();
+
+      // Staff may update their own doc, but not their role, IDs or email.
+      // Leave balances can only be set once (first sign-in defaults); after
+      // that only an admin changes them.
+      allow update: if isAdmin() || (
+        isOwner(uid)
+        && unchanged(['role', 'staffId', 'adminId', 'email', 'status'])
+        && (!('leaveBalances' in resource.data) || unchanged(['leaveBalances']))
+      );
+
+      match /attendance/{recordId} {
+        allow read, write: if isOwner(uid) || isAdmin();
+      }
+
+      match /leaveRequests/{requestId} {
+        allow read: if isOwner(uid) || isAdmin();
+        allow delete: if isAdmin();
+
+        // Staff submit requests as Pending.
+        allow create: if isAdmin() || (
+          isOwner(uid) && request.resource.data.status == 'Pending'
+        );
+
+        // Staff can update their own request (attachment upload status,
+        // marking a decision as read) but can't approve or reject it.
+        allow update: if isAdmin() || (
+          isOwner(uid) && unchanged(['status', 'adminComment', 'approvedDate'])
+        );
+
+        // Attachment files (stored as bytes; the project has no Cloud Storage).
+        // Staff add them when submitting; they can't be edited afterwards.
+        match /attachments/{attachmentId} {
+          allow read: if isOwner(uid) || isAdmin();
+          allow create: if isOwner(uid)
+            && request.resource.data.data is bytes
+            && request.resource.data.data.size() <= 950000
+            && request.resource.data.contentType in ['application/pdf', 'image/jpeg', 'image/png'];
+          allow delete: if isAdmin();
+        }
+      }
+    }
+
+    // Admin approvals screen lists every staff member's leave requests.
+    match /{path=**}/leaveRequests/{requestId} {
+      allow read: if isAdmin();
+    }
+  }
+}

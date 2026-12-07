@@ -1,7 +1,7 @@
+import '../../widgets/attachment_viewer.dart';
 import 'dart:async';
 import 'package:flutter/material.dart';
 import 'package:cloud_firestore/cloud_firestore.dart';
-import 'package:url_launcher/url_launcher.dart';
 
 class AdminLeaveScreen extends StatefulWidget {
   const AdminLeaveScreen({super.key});
@@ -325,6 +325,8 @@ class _AdminLeaveScreenState extends State<AdminLeaveScreen> {
                   'days': days,
                   'appliedDate': data['appliedDate'] ?? '',
                   'reason': data['reason'] ?? '',
+                  'ref': doc.reference,
+                  'attachmentId': data['attachmentId'],
                   'attachmentUrl': data['attachmentUrl'],
                   'attachmentName': data['attachmentName'],
                 };
@@ -438,24 +440,14 @@ class _AdminLeaveScreenState extends State<AdminLeaveScreen> {
     super.dispose();
   }
 
-  Future<void> _openAttachment(String url) async {
-    try {
-      final uri = Uri.parse(url);
-      if (!await launchUrl(uri, mode: LaunchMode.externalApplication)) {
-        if (mounted) {
-          ScaffoldMessenger.of(context).showSnackBar(
-            const SnackBar(content: Text('Could not open attachment')),
-          );
-        }
-      }
-    } catch (_) {
-      if (mounted) {
-        ScaffoldMessenger.of(context).showSnackBar(
-          const SnackBar(content: Text('Could not open attachment')),
-        );
-      }
-    }
-  }
+  Future<void> _openAttachment(Map<String, dynamic> leave) => openLeaveAttachment(
+        context,
+        leaveRef: leave['ref'] as DocumentReference,
+        attachmentId: leave['attachmentId'] as String?,
+        legacyUrl: leave['attachmentUrl'] as String?,
+        name: leave['attachmentName'] as String?,
+      );
+
 
   @override
   Widget build(BuildContext context) {
@@ -672,12 +664,13 @@ class _AdminLeaveScreenState extends State<AdminLeaveScreen> {
                           applied: formatDate(
                             leave['appliedDate'] as String? ?? '',
                           ),
-                          attachmentUrl: leave['attachmentUrl'] as String?,
+                          attachmentUrl: (leave['attachmentId'] ??
+                              leave['attachmentUrl']) as String?,
                           attachmentName: leave['attachmentName'] as String?,
-                          onViewAttachment: leave['attachmentUrl'] != null
-                              ? () => _openAttachment(
-                                  leave['attachmentUrl'] as String,
-                                )
+                          onViewAttachment: (leave['attachmentId'] ??
+                                      leave['attachmentUrl']) !=
+                                  null
+                              ? () => _openAttachment(leave)
                               : null,
                           onApprove: () => _updateLeaveStatus(
                             leave['staffId'] as String,

@@ -36,47 +36,17 @@ class _LoginScreenState extends State<LoginScreen> {
     super.dispose();
   }
 
+  /// Finds the sign-in email for a Staff or Admin ID.
+  ///
+  /// Reads the single document loginIds/{id}, which holds only that ID's
+  /// email. The security rules allow reading one ID before sign-in but not
+  /// listing them, so the staff list isn't exposed to anyone with the app.
   Future<String?> _lookupEmailForId(String idInput) async {
-    final trimmed = idInput.trim();
-    final numericId = int.tryParse(trimmed);
-
-    // Helper to query a collection name (handles case differences like users/Users)
-    Future<QuerySnapshot<Map<String, dynamic>>> query(
-      String collection,
-      String field,
-      dynamic value,
-    ) {
-      return _firestore
-          .collection(collection)
-          .where(field, isEqualTo: value)
-          .limit(1)
-          .get();
-    }
-
-    // Try both numeric and string matches for staffId/adminId
-    final List<Future<QuerySnapshot<Map<String, dynamic>>>> queries = [];
-    if (numericId != null) {
-      for (final col in ['users', 'Users']) {
-        queries.add(query(col, 'staffId', numericId));
-        queries.add(query(col, 'adminId', numericId));
-      }
-    }
-    // Fallback to string match in case IDs are stored as strings
-    for (final col in ['users', 'Users']) {
-      queries.add(query(col, 'staffId', trimmed));
-      queries.add(query(col, 'adminId', trimmed));
-    }
-
-    for (final future in queries) {
-      final snap = await future;
-      if (snap.docs.isNotEmpty) {
-        final data = snap.docs.first.data();
-        if (data['email'] is String && (data['email'] as String).isNotEmpty) {
-          return (data['email'] as String).trim();
-        }
-      }
-    }
-    return null;
+    final id = idInput.trim();
+    if (id.isEmpty || id.contains('/')) return null;
+    final snap = await _firestore.collection('loginIds').doc(id).get();
+    final email = snap.data()?['email'];
+    return (email is String && email.trim().isNotEmpty) ? email.trim() : null;
   }
 
   Future<void> _login() async {
@@ -143,7 +113,18 @@ class _LoginScreenState extends State<LoginScreen> {
       ScaffoldMessenger.of(
         context,
       ).showSnackBar(SnackBar(content: Text(message)));
+    } on FirebaseException catch (e) {
+      // Firestore errors (e.g. the database rules refusing the ID lookup).
+      if (!mounted) return;
+      final message = e.code == 'permission-denied'
+          ? 'Sign-in is blocked by the database settings (permission denied). '
+              'Ask the system admin to check the Firestore security rules.'
+          : e.code == 'unavailable'
+              ? 'Cannot reach the server. Please check your internet connection.'
+              : 'Sign-in failed (${e.code}). Please try again.';
+      ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(message)));
     } catch (e) {
+      if (!mounted) return;
       ScaffoldMessenger.of(context).showSnackBar(
         SnackBar(content: Text('Unexpected error: ${e.toString()}')),
       );

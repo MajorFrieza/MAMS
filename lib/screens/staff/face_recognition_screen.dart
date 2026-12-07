@@ -1,5 +1,6 @@
 import 'package:flutter/material.dart';
 import 'package:camera/camera.dart';
+import 'package:lucide_icons_flutter/lucide_icons.dart';
 import 'package:permission_handler/permission_handler.dart';
 import '../../services/face_recognition_service.dart';
 import '../../models/attendance_record.dart';
@@ -8,6 +9,7 @@ import '../../services/location_service.dart';
 import '../../services/working_hours.dart';
 import 'package:timezone/timezone.dart' as tz;
 import 'package:timezone/data/latest.dart' as tzdata;
+import '../../widgets/ui/ui.dart';
 
 class FaceRecognitionScreen extends StatefulWidget {
   final String attendanceType; // 'checkIn' or 'checkOut'
@@ -24,7 +26,9 @@ class FaceRecognitionScreen extends StatefulWidget {
 }
 
 class _FaceRecognitionScreenState extends State<FaceRecognitionScreen> {
-  late CameraController _cameraController;
+  // Null until the camera is set up (stays null if permission is denied).
+  CameraController? _cameraController;
+  String? _cameraError;
   Future<void> _initializeControllerFuture = Future.value();
   final FaceRecognitionService _faceRecognitionService =
       FaceRecognitionService();
@@ -55,9 +59,8 @@ class _FaceRecognitionScreenState extends State<FaceRecognitionScreen> {
       final status = await Permission.camera.request();
       if (!status.isGranted) {
         if (mounted) {
-          ScaffoldMessenger.of(context).showSnackBar(
-            SnackBar(content: Text('Camera permission is required')),
-          );
+          setState(() => _cameraError =
+              'Camera permission is required to check in. Allow camera access in Settings and try again.');
         }
         return;
       }
@@ -67,12 +70,14 @@ class _FaceRecognitionScreenState extends State<FaceRecognitionScreen> {
         orElse: () => cameras.first,
       );
 
-      _cameraController = CameraController(
+      final controller = CameraController(
         frontCamera,
         ResolutionPreset.medium,
+        enableAudio: false,
       );
+      _cameraController = controller;
 
-      _initializeControllerFuture = _cameraController.initialize();
+      _initializeControllerFuture = controller.initialize();
 
       if (mounted) {
         setState(() {});
@@ -81,9 +86,7 @@ class _FaceRecognitionScreenState extends State<FaceRecognitionScreen> {
       }
     } catch (e) {
       if (mounted) {
-        ScaffoldMessenger.of(context).showSnackBar(
-          SnackBar(content: Text('Error: Could not access camera')),
-        );
+        setState(() => _cameraError = 'Could not access the camera.');
       }
     }
   }
@@ -93,7 +96,9 @@ class _FaceRecognitionScreenState extends State<FaceRecognitionScreen> {
     Future.delayed(Duration(milliseconds: 500), () async {
       if (_isDisposed) return;
 
-      if (!_cameraController.value.isInitialized) {
+      final controller = _cameraController;
+      if (controller == null) return;
+      if (!controller.value.isInitialized) {
         _monitorFaceDetection();
         return;
       }
@@ -108,7 +113,7 @@ class _FaceRecognitionScreenState extends State<FaceRecognitionScreen> {
 
       try {
         _isCapturing = true;
-        final image = await _cameraController.takePicture();
+        final image = await controller.takePicture();
         _isCapturing = false;
 
         final faceDetected = await _faceRecognitionService.isFaceDetected(
@@ -119,7 +124,7 @@ class _FaceRecognitionScreenState extends State<FaceRecognitionScreen> {
           setState(() {
             _faceDetected = faceDetected;
             _statusMessage = faceDetected
-                ? 'Face detected. Tap confirm to clock'
+                ? 'Face detected. Tap confirm.'
                 : 'Position your face in the frame';
           });
         }
@@ -143,7 +148,7 @@ class _FaceRecognitionScreenState extends State<FaceRecognitionScreen> {
     setState(() {
       _isProcessing = true;
       _processingComplete = true; // stop monitoring further captures
-      _statusMessage = 'Processing face recognition...';
+      _statusMessage = 'Saving your attendance...';
     });
 
     try {
@@ -153,7 +158,7 @@ class _FaceRecognitionScreenState extends State<FaceRecognitionScreen> {
       }
       _isCapturing = true;
 
-      final image = await _cameraController.takePicture();
+      final image = await _cameraController!.takePicture();
       _isCapturing = false;
 
       // Get current time
@@ -236,6 +241,7 @@ class _FaceRecognitionScreenState extends State<FaceRecognitionScreen> {
       // Save to database
       await _database.insertAttendance(todayAttendance);
 
+      if (!mounted) return;
       setState(() {
         _isProcessing = false;
         _processingComplete = true;
@@ -251,208 +257,256 @@ class _FaceRecognitionScreenState extends State<FaceRecognitionScreen> {
         }
       });
     } catch (e) {
+      _isCapturing = false;
+      if (!mounted) return;
       setState(() {
         _isProcessing = false;
-        _statusMessage = 'Error: ${e.toString()}';
+        _processingComplete = false; // show the buttons again so they can retry
+        _faceDetected = false;
+        _statusMessage = 'Could not save. Please try again. ($e)';
       });
+      _monitorFaceDetection();
     }
   }
 
   @override
   void dispose() {
     _isDisposed = true;
-    _cameraController.dispose();
+    _cameraController?.dispose();
     _faceRecognitionService.dispose();
+    super.dispose();
+  }
+
+  bool get _isCheckIn => widget.attendanceType == 'checkIn';
+
+  @override
+  Widget build(BuildContext context) {
+    return Scaffold(
+      backgroundColor: MamsColors.sidebar,
+      appBar: AppBar(
+        backgroundColor: MamsColors.sidebar,
+        foregroundColor: MamsColors.sidebarStrong,
+        shape: const Border(bottom: BorderSide(color: MamsColors.sidebarBorder)),
+        titleTextStyle: MamsText.display(size: 18, weight: FontWeight.w600, color: MamsColors.sidebarStrong),
+        title: Text(_isCheckIn ? 'Check in' : 'Check out'),
+      ),
+      body: Stack(
+        children: [
+          const Positioned.fill(child: CircuitGrid(opacity: 0.25)),
+          SafeArea(
+            child: Center(
+              child: ConstrainedBox(
+                constraints: const BoxConstraints(maxWidth: 480),
+                child: _cameraError != null ? _errorView() : _scanView(),
+              ),
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+
+  Widget _errorView() {
+    return Padding(
+      padding: const EdgeInsets.all(MamsSpace.xxl),
+      child: Column(
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          const Icon(LucideIcons.cameraOff, size: 40, color: MamsColors.sidebarGold),
+          const SizedBox(height: MamsSpace.lg),
+          Text(
+            _cameraError!,
+            textAlign: TextAlign.center,
+            style: MamsText.body(size: 15, color: MamsColors.sidebarStrong),
+          ),
+          const SizedBox(height: MamsSpace.xxl),
+          Row(
+            mainAxisAlignment: MainAxisAlignment.center,
+            children: [
+              InkOutlineButton(label: 'Back', onPressed: () => Navigator.pop(context)),
+              const SizedBox(width: MamsSpace.md),
+              GoldButton(
+                label: 'Open settings',
+                icon: LucideIcons.settings,
+                onPressed: () => openAppSettings(),
+              ),
+            ],
+          ),
+        ],
+      ),
+    );
+  }
+
+  Widget _scanView() {
+    return ListView(
+      padding: const EdgeInsets.all(MamsSpace.xl),
+      children: [
+        Text(
+          'LOOK AT THE CAMERA',
+          textAlign: TextAlign.center,
+          style: MamsText.overline(),
+        ),
+        const SizedBox(height: MamsSpace.lg),
+        _cameraFrame(),
+        const SizedBox(height: MamsSpace.xl),
+        _statusLine(),
+        const SizedBox(height: MamsSpace.xxl),
+        if (!_processingComplete || _isProcessing)
+          Row(
+            children: [
+              Expanded(
+                child: InkOutlineButton(
+                  label: 'Cancel',
+                  onPressed: _isProcessing ? null : () => Navigator.pop(context),
+                ),
+              ),
+              const SizedBox(width: MamsSpace.md),
+              Expanded(
+                flex: 2,
+                child: GoldButton(
+                  label: _isCheckIn ? 'Confirm check in' : 'Confirm check out',
+                  icon: LucideIcons.scanFace,
+                  loading: _isProcessing,
+                  expand: true,
+                  onPressed: _faceDetected && !_isProcessing ? _processFaceRecognition : null,
+                ),
+              ),
+            ],
+          ),
+      ],
+    );
+  }
+
+  Widget _cameraFrame() {
+    final borderColor = _isSuccess
+        ? MamsColors.success
+        : (_faceDetected ? MamsColors.sidebarGold : MamsColors.sidebarBorder);
+    return AnimatedContainer(
+      duration: const Duration(milliseconds: 250),
+      padding: const EdgeInsets.all(4),
+      decoration: BoxDecoration(
+        borderRadius: BorderRadius.circular(MamsRadius.hero + 4),
+        border: Border.all(color: borderColor, width: 2),
+        boxShadow: _faceDetected ? MamsShadows.gold : null,
+      ),
+      child: ClipRRect(
+        borderRadius: BorderRadius.circular(MamsRadius.hero),
+        child: AspectRatio(
+          aspectRatio: 3 / 4,
+          child: FutureBuilder<void>(
+            future: _initializeControllerFuture,
+            builder: (context, snapshot) {
+              final controller = _cameraController;
+              final ready = snapshot.connectionState == ConnectionState.done &&
+                  controller != null &&
+                  controller.value.isInitialized;
+              return Stack(
+                fit: StackFit.expand,
+                children: [
+                  const ColoredBox(color: MamsColors.ink),
+                  if (ready)
+                    FittedBox(
+                      fit: BoxFit.cover,
+                      child: SizedBox(
+                        width: controller.value.previewSize?.height ?? 300,
+                        height: controller.value.previewSize?.width ?? 400,
+                        child: CameraPreview(controller),
+                      ),
+                    )
+                  else
+                    const Center(child: CircularProgressIndicator()),
+                  if (ready && !_processingComplete) const _ScanLine(),
+                  if (_isSuccess)
+                    ColoredBox(
+                      color: MamsColors.sidebar.withValues(alpha: 0.7),
+                      child: const Center(
+                        child: Icon(LucideIcons.circleCheck, size: 72, color: MamsColors.success),
+                      ),
+                    ),
+                ],
+              );
+            },
+          ),
+        ),
+      ),
+    );
+  }
+
+  Widget _statusLine() {
+    final IconData icon;
+    final Color color;
+    if (_isSuccess) {
+      icon = LucideIcons.circleCheck;
+      color = MamsColors.success;
+    } else if (_faceDetected) {
+      icon = LucideIcons.scanFace;
+      color = MamsColors.sidebarGold;
+    } else {
+      icon = LucideIcons.user;
+      color = MamsColors.sidebarText;
+    }
+    return Row(
+      mainAxisAlignment: MainAxisAlignment.center,
+      children: [
+        Icon(icon, size: 18, color: color),
+        const SizedBox(width: MamsSpace.sm),
+        Flexible(
+          child: Text(
+            _statusMessage,
+            textAlign: TextAlign.center,
+            style: MamsText.body(size: 15, weight: FontWeight.w600, color: MamsColors.sidebarStrong),
+          ),
+        ),
+      ],
+    );
+  }
+}
+
+/// Gold line sweeping from 8% to 88% of the frame height and back (2.4s loop).
+class _ScanLine extends StatefulWidget {
+  const _ScanLine();
+
+  @override
+  State<_ScanLine> createState() => _ScanLineState();
+}
+
+class _ScanLineState extends State<_ScanLine> with SingleTickerProviderStateMixin {
+  late final AnimationController _c = AnimationController(
+    vsync: this,
+    duration: const Duration(milliseconds: 1200),
+  )..repeat(reverse: true);
+  late final Animation<double> _t = CurvedAnimation(parent: _c, curve: Curves.easeInOut);
+
+  @override
+  void dispose() {
+    _c.dispose();
     super.dispose();
   }
 
   @override
   Widget build(BuildContext context) {
-    return Scaffold(
-      appBar: AppBar(
-        title: Text(
-          widget.attendanceType == 'checkIn'
-              ? 'Face Recognition Check In'
-              : 'Face Recognition Check Out',
-        ),
-        backgroundColor: Colors.yellow[700],
-        elevation: 0,
-      ),
-      body: FutureBuilder<void>(
-        future: _initializeControllerFuture,
-        builder: (context, snapshot) {
-          if (snapshot.connectionState == ConnectionState.done) {
-            return SingleChildScrollView(
-              child: Column(
-                children: [
-                  // Camera preview
-                  Container(
-                    decoration: BoxDecoration(
-                      borderRadius: BorderRadius.circular(12),
-                      border: Border.all(
-                        color: _faceDetected ? Colors.green : Colors.blue,
-                        width: 3,
-                      ),
-                    ),
-                    margin: EdgeInsets.all(16),
-                    child: ClipRRect(
-                      borderRadius: BorderRadius.circular(12),
-                      child: AspectRatio(
-                        aspectRatio: _cameraController.value.aspectRatio,
-                        child: CameraPreview(_cameraController),
-                      ),
-                    ),
-                  ),
-
-                  // Face detection indicator
-                  Padding(
-                    padding: EdgeInsets.symmetric(horizontal: 16),
-                    child: Container(
-                      width: double.infinity,
-                      padding: EdgeInsets.all(16),
-                      decoration: BoxDecoration(
-                        color: _faceDetected
-                            ? Colors.green[50]
-                            : Colors.orange[50],
-                        borderRadius: BorderRadius.circular(12),
-                        border: Border.all(
-                          color: _faceDetected
-                              ? Colors.green[300]!
-                              : Colors.orange[300]!,
-                          width: 2,
-                        ),
-                      ),
-                      child: Column(
-                        mainAxisAlignment: MainAxisAlignment.center,
-                        children: [
-                          Icon(
-                            _faceDetected ? Icons.check_circle : Icons.face,
-                            size: 48,
-                            color: _faceDetected ? Colors.green : Colors.orange,
-                          ),
-                          SizedBox(height: 12),
-                          Text(
-                            _statusMessage,
-                            textAlign: TextAlign.center,
-                            style: TextStyle(
-                              fontSize: 16,
-                              fontWeight: FontWeight.w600,
-                              color: Colors.black87,
-                            ),
-                          ),
-                        ],
-                      ),
-                    ),
-                  ),
-
-                  SizedBox(height: 24),
-
-                  // Buttons
-                  if (!_processingComplete)
-                    Padding(
-                      padding: EdgeInsets.symmetric(horizontal: 16),
-                      child: Row(
-                        children: [
-                          Expanded(
-                            child: ElevatedButton(
-                              onPressed: () => Navigator.pop(context),
-                              style: ElevatedButton.styleFrom(
-                                backgroundColor: Colors.grey[400],
-                                padding: EdgeInsets.symmetric(vertical: 16),
-                              ),
-                              child: Text(
-                                'Cancel',
-                                style: TextStyle(
-                                  fontSize: 16,
-                                  fontWeight: FontWeight.bold,
-                                  color: Colors.black,
-                                ),
-                              ),
-                            ),
-                          ),
-                          SizedBox(width: 12),
-                          Expanded(
-                            child: ElevatedButton(
-                              onPressed: _faceDetected && !_isProcessing
-                                  ? _processFaceRecognition
-                                  : null,
-                              style: ElevatedButton.styleFrom(
-                                backgroundColor: _faceDetected
-                                    ? Colors.green
-                                    : Colors.grey[400],
-                                padding: EdgeInsets.symmetric(vertical: 16),
-                              ),
-                              child: _isProcessing
-                                  ? SizedBox(
-                                      height: 20,
-                                      width: 20,
-                                      child: CircularProgressIndicator(
-                                        strokeWidth: 2,
-                                        valueColor:
-                                            AlwaysStoppedAnimation<Color>(
-                                              Colors.white,
-                                            ),
-                                      ),
-                                    )
-                                  : Text(
-                                      'Confirm',
-                                      style: TextStyle(
-                                        fontSize: 16,
-                                        fontWeight: FontWeight.bold,
-                                        color: Colors.white,
-                                      ),
-                                    ),
-                            ),
-                          ),
-                        ],
-                      ),
-                    ),
-
-                  // Success message
-                  // Success message
-                  if (_processingComplete && _isSuccess)
-                    Padding(
-                      padding: EdgeInsets.all(16),
-                      child: Container(
-                        width: double.infinity,
-                        padding: EdgeInsets.all(16),
-                        decoration: BoxDecoration(
-                          color: Colors.green[50],
-                          borderRadius: BorderRadius.circular(12),
-                          border: Border.all(
-                            color: Colors.green[300]!,
-                            width: 2,
-                          ),
-                        ),
-                        child: Row(
-                          children: [
-                            Icon(Icons.check_circle, color: Colors.green, size: 32),
-                            const SizedBox(width: 12),
-                            Expanded(
-                              child: Text(
-                                widget.attendanceType == 'checkIn'
-                                    ? 'Check-in successful'
-                                    : 'Check-out successful',
-                                style: TextStyle(
-                                  fontSize: 16,
-                                  fontWeight: FontWeight.w700,
-                                  color: Colors.green[700],
-                                ),
-                              ),
-                            ),
-                          ],
-                        ),
-                      ),
-                    ),
-
-                  SizedBox(height: 24),
+    return IgnorePointer(
+      child: AnimatedBuilder(
+        animation: _t,
+        builder: (context, _) => Align(
+          alignment: Alignment(0, -1 + 2 * (0.08 + 0.80 * _t.value)),
+          child: Container(
+            height: 2,
+            margin: const EdgeInsets.symmetric(horizontal: MamsSpace.lg),
+            decoration: BoxDecoration(
+              gradient: LinearGradient(
+                colors: [
+                  MamsColors.sidebarGold.withValues(alpha: 0),
+                  MamsColors.sidebarGold,
+                  MamsColors.sidebarGold.withValues(alpha: 0),
                 ],
               ),
-            );
-          } else {
-            return Center(child: CircularProgressIndicator());
-          }
-        },
+              boxShadow: [
+                BoxShadow(color: MamsColors.sidebarGold.withValues(alpha: 0.6), blurRadius: 12),
+              ],
+            ),
+          ),
+        ),
       ),
     );
   }

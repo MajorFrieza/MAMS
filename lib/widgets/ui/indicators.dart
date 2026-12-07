@@ -6,17 +6,21 @@ enum MamsStatus { present, approved, late, pending, leave, absent, rejected }
 
 /// Rounded status pill with a dot (spec section 5, "Status pill").
 class StatusPill extends StatelessWidget {
-  const StatusPill(this.status, {super.key, this.label});
+  const StatusPill(this.status, {super.key, this.label, this.onDark = false});
 
   /// Builds a pill from a status string stored in Firestore, e.g. "Late",
   /// "approved", "On Leave". Unknown values fall back to [MamsStatus.pending].
-  factory StatusPill.fromText(String text, {Key? key}) =>
-      StatusPill(parse(text), key: key, label: text);
+  factory StatusPill.fromText(String text, {Key? key, bool onDark = false}) =>
+      StatusPill(parse(text), key: key, label: text, onDark: onDark);
 
   final MamsStatus status;
 
   /// Text to show. Defaults to the status name, capitalized.
   final String? label;
+
+  /// On dark surfaces the tinted background is laid over white so the pill
+  /// stays readable.
+  final bool onDark;
 
   static MamsStatus parse(String text) {
     final t = text.toLowerCase();
@@ -65,7 +69,7 @@ class StatusPill extends StatelessWidget {
     return Container(
       padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 2),
       decoration: BoxDecoration(
-        color: c.bg,
+        color: onDark ? Color.alphaBlend(c.bg, MamsColors.card) : c.bg,
         borderRadius: BorderRadius.circular(999),
         border: Border.all(color: c.ring),
       ),
@@ -139,15 +143,21 @@ class StatTile extends StatelessWidget {
             crossAxisAlignment: CrossAxisAlignment.start,
             children: [
               Expanded(
-                child: Text(
-                  label.toUpperCase(),
-                  style: MamsText.body(
-                    size: 12,
-                    weight: FontWeight.w600,
-                    color: MamsColors.mutedText,
-                  ).copyWith(letterSpacing: 0.6),
+                child: FittedBox(
+                  fit: BoxFit.scaleDown,
+                  alignment: Alignment.centerLeft,
+                  child: Text(
+                    label.toUpperCase(),
+                    maxLines: 1,
+                    style: MamsText.body(
+                      size: 12,
+                      weight: FontWeight.w600,
+                      color: MamsColors.mutedText,
+                    ).copyWith(letterSpacing: 0.6),
+                  ),
                 ),
               ),
+              const SizedBox(width: MamsSpace.sm),
               IconTile(icon),
             ],
           ),

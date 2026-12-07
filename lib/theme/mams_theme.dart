@@ -184,6 +184,29 @@ ThemeData mamsTheme() {
       outline: MamsColors.border,
     ),
     dividerColor: MamsColors.border,
+    appBarTheme: AppBarTheme(
+      backgroundColor: MamsColors.background,
+      foregroundColor: MamsColors.foreground,
+      elevation: 0,
+      scrolledUnderElevation: 0,
+      centerTitle: false,
+      titleTextStyle: GoogleFonts.spaceGrotesk(
+        fontSize: 20,
+        fontWeight: FontWeight.w700,
+        color: MamsColors.foreground,
+      ),
+      shape: const Border(bottom: BorderSide(color: MamsColors.border)),
+    ),
+    progressIndicatorTheme: const ProgressIndicatorThemeData(
+      color: MamsColors.gold,
+      linearTrackColor: MamsColors.muted,
+    ),
+    datePickerTheme: DatePickerThemeData(
+      backgroundColor: MamsColors.card,
+      headerBackgroundColor: MamsColors.ink,
+      headerForegroundColor: MamsColors.sidebarStrong,
+      shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(MamsRadius.card)),
+    ),
     textTheme: body
         .copyWith(
           displayLarge: display.copyWith(fontSize: 48, height: 1.05),
