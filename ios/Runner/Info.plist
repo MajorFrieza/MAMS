@@ -45,6 +45,8 @@
 	<true/>
 	<key>UIApplicationSupportsIndirectInputEvents</key>
 	<true/>
+	<key>NSCameraUsageDescription</key>
+	<string>This app needs camera access to verify your face when you clock in or out.</string>
 	<key>NSLocationWhenInUseUsageDescription</key>
 	<string>This app needs access to your location to record attendance check-in/check-out locations.</string>
 	<key>NSLocationAlwaysAndWhenInUseUsageDescription</key>
