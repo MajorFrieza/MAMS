@@ -17,10 +17,7 @@ import 'package:flutter/foundation.dart'
 class DefaultFirebaseOptions {
   static FirebaseOptions get currentPlatform {
     if (kIsWeb) {
-      throw UnsupportedError(
-        'DefaultFirebaseOptions have not been configured for web - '
-        'you can reconfigure this by running the FlutterFire CLI again.',
-      );
+      return web;
     }
     switch (defaultTargetPlatform) {
       case TargetPlatform.android:
@@ -53,10 +50,20 @@ class DefaultFirebaseOptions {
   }
 
   static const FirebaseOptions android = FirebaseOptions(
-    apiKey: 'AIzaSyChNvfb8pi1kmuAsZXxhF1uACFD6oEArmo',
-    appId: '1:759720863080:android:3851b7009fb21249c0e2dd',
-    messagingSenderId: '759720863080',
-    projectId: 'mams-dev-7e9b8',
-    storageBucket: 'mams-dev-7e9b8.firebasestorage.app',
+    apiKey: 'AIzaSyARUXQWhHezR4J5cnyYf_DpIWu_N04HdVE',
+    appId: '1:444495003639:android:e5ed908e0781308d7bf8f2',
+    messagingSenderId: '444495003639',
+    projectId: 'mams-3c84e',
+    storageBucket: 'mams-3c84e.firebasestorage.app',
   );
+
+  static const FirebaseOptions web = FirebaseOptions(
+    apiKey: 'AIzaSyBFoxawmhmLyxAfGkH9dz5TtpgLdFkaQtA',
+    appId: '1:444495003639:web:6ea15934b0907be37bf8f2',
+    messagingSenderId: '444495003639',
+    projectId: 'mams-3c84e',
+    authDomain: 'mams-3c84e.firebaseapp.com',
+    storageBucket: 'mams-3c84e.firebasestorage.app',
+  );
+
 }
