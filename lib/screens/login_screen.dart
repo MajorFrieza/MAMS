@@ -1,6 +1,10 @@
 import 'package:flutter/material.dart';
 import 'package:firebase_auth/firebase_auth.dart';
 import 'package:cloud_firestore/cloud_firestore.dart';
+import 'package:lucide_icons_flutter/lucide_icons.dart';
+
+import '../widgets/app_shell.dart' show MamsLogo;
+import '../widgets/ui/ui.dart';
 
 class LoginScreen extends StatefulWidget {
   const LoginScreen({super.key});
@@ -15,8 +19,8 @@ class _LoginScreenState extends State<LoginScreen> {
   bool _isLoading = false;
   late TextEditingController _idController;
   late TextEditingController _passwordController;
-  final FirebaseAuth _auth = FirebaseAuth.instance;
-  final FirebaseFirestore _firestore = FirebaseFirestore.instance;
+  FirebaseAuth get _auth => FirebaseAuth.instance;
+  FirebaseFirestore get _firestore => FirebaseFirestore.instance;
 
   @override
   void initState() {
@@ -126,8 +130,13 @@ class _LoginScreenState extends State<LoginScreen> {
       String message = 'Login failed. Please check your credentials.';
       if (e.code == 'user-not-found') {
         message = 'No user found for that email/ID.';
-      } else if (e.code == 'wrong-password') {
+      } else if (e.code == 'wrong-password' || e.code == 'invalid-credential') {
+        // Newer Firebase projects report a wrong password as invalid-credential.
         message = 'Incorrect password.';
+      } else if (e.code == 'too-many-requests') {
+        message = 'Too many attempts. Please wait a moment and try again.';
+      } else if (e.code == 'network-request-failed') {
+        message = 'No internet connection. Please check your network.';
       } else if (e.code == 'invalid-email') {
         message = 'Invalid email/ID format.';
       }
@@ -145,337 +154,225 @@ class _LoginScreenState extends State<LoginScreen> {
 
   @override
   Widget build(BuildContext context) {
+    final desktop = MamsSpace.isDesktop(context);
     return Scaffold(
-      body: Container(
-        decoration: BoxDecoration(
-          gradient: LinearGradient(
-            begin: Alignment.topCenter,
-            end: Alignment.bottomCenter,
-            colors: [Colors.yellow[100]!, Colors.yellow[50]!],
+      body: desktop
+          ? Row(
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: [
+                const Expanded(flex: 55, child: _BrandPanel()),
+                Expanded(
+                  flex: 45,
+                  child: _formScrollable(showLogo: false),
+                ),
+              ],
+            )
+          : SafeArea(child: _formScrollable(showLogo: true)),
+    );
+  }
+
+  Widget _formScrollable({required bool showLogo}) {
+    return Center(
+      child: SingleChildScrollView(
+        padding: const EdgeInsets.symmetric(
+          horizontal: MamsSpace.xxl,
+          vertical: MamsSpace.xxxl,
+        ),
+        child: ConstrainedBox(
+          constraints: const BoxConstraints(maxWidth: 400),
+          child: AutofillGroup(child: _form(showLogo: showLogo)),
+        ),
+      ),
+    );
+  }
+
+  Widget _form({required bool showLogo}) {
+    final isStaff = role == 'Staff';
+    final idLabel = isStaff ? 'Staff ID' : 'Admin ID';
+    final labelStyle = MamsText.body(weight: FontWeight.w600);
+
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        if (showLogo) ...[
+          Row(
+            children: [
+              const MamsLogo(size: 44),
+              const SizedBox(width: MamsSpace.md),
+              Text('MAMS', style: MamsText.display(size: 20)),
+            ],
+          ),
+          const SizedBox(height: MamsSpace.xxxl),
+        ],
+        Text('Welcome back', style: MamsText.display(size: 30)),
+        const SizedBox(height: MamsSpace.xs),
+        Text(
+          isStaff
+              ? 'Sign in with your KSoft staff ID.'
+              : 'Sign in with your KSoft admin ID.',
+          style: MamsText.body(weight: FontWeight.w400, color: MamsColors.mutedText),
+        ),
+        const SizedBox(height: MamsSpace.xxl),
+        MamsSegmented<String>(
+          options: const {'Staff': 'Staff', 'Admin': 'Admin'},
+          value: role,
+          onChanged: (r) => setState(() => role = r),
+        ),
+        const SizedBox(height: MamsSpace.xxl),
+        Text(idLabel, style: labelStyle),
+        const SizedBox(height: MamsSpace.sm),
+        TextField(
+          controller: _idController,
+          textInputAction: TextInputAction.next,
+          autofillHints: const [AutofillHints.username],
+          decoration: InputDecoration(
+            hintText: 'Enter your $idLabel',
+            prefixIcon: const Icon(LucideIcons.user, size: 18, color: MamsColors.mutedText),
           ),
         ),
-        child: SafeArea(
-          child: SingleChildScrollView(
-            child: Center(
-              child: Padding(
-                padding: const EdgeInsets.symmetric(horizontal: 16),
-                child: Column(
-                  mainAxisSize: MainAxisSize.min,
-                  children: [
-                    const SizedBox(height: 40),
-
-                    // Logo
-                    Container(
-                      width: 100,
-                      height: 100,
-                      decoration: BoxDecoration(
-                        color: Colors.white,
-                        shape: BoxShape.circle,
-                        boxShadow: [
-                          BoxShadow(
-                            color: Colors.black.withValues(alpha: 0.1),
-                            blurRadius: 10,
-                            spreadRadius: 2,
-                          ),
-                        ],
-                      ),
-                      child: Center(
-                        child: Image.asset(
-                          'assets/images/logo.png',
-                          width: 80,
-                          height: 80,
-                          fit: BoxFit.contain,
-                        ),
-                      ),
-                    ),
-                    const SizedBox(height: 32),
-
-                    // Title
-                    const Text(
-                      'Mutiara Attendance Management',
-                      textAlign: TextAlign.center,
-                      style: TextStyle(
-                        fontSize: 24,
-                        fontWeight: FontWeight.bold,
-                        color: Colors.black,
-                      ),
-                    ),
-                    const Text(
-                      'System',
-                      textAlign: TextAlign.center,
-                      style: TextStyle(
-                        fontSize: 24,
-                        fontWeight: FontWeight.bold,
-                        color: Colors.black,
-                      ),
-                    ),
-                    const SizedBox(height: 8),
-                    Text(
-                      '(MAMS)',
-                      textAlign: TextAlign.center,
-                      style: TextStyle(
-                        fontSize: 16,
-                        fontWeight: FontWeight.w500,
-                        color: Colors.yellow[700],
-                      ),
-                    ),
-                    const SizedBox(height: 40),
-
-                    // Login Card
-                    Container(
-                      decoration: BoxDecoration(
-                        color: Colors.white,
-                        borderRadius: BorderRadius.circular(16),
-                        boxShadow: [
-                          BoxShadow(
-                            color: Colors.black.withValues(alpha: 0.08),
-                            blurRadius: 10,
-                            spreadRadius: 2,
-                          ),
-                        ],
-                      ),
-                      padding: const EdgeInsets.all(24),
-                      child: Column(
-                        crossAxisAlignment: CrossAxisAlignment.start,
-                        children: [
-                          // Role Toggle Tabs
-                          Container(
-                            decoration: BoxDecoration(
-                              color: Colors.grey[100],
-                              borderRadius: BorderRadius.circular(8),
-                            ),
-                            padding: const EdgeInsets.all(4),
-                            child: Row(
-                              children: [
-                                Expanded(
-                                  child: GestureDetector(
-                                    onTap: () => setState(() => role = 'Staff'),
-                                    child: Container(
-                                      padding: const EdgeInsets.symmetric(
-                                        vertical: 12,
-                                      ),
-                                      decoration: BoxDecoration(
-                                        color: role == 'Staff'
-                                            ? Colors.yellow[600]
-                                            : Colors.transparent,
-                                        borderRadius: BorderRadius.circular(6),
-                                      ),
-                                      child: Row(
-                                        mainAxisAlignment:
-                                            MainAxisAlignment.center,
-                                        children: [
-                                          Icon(
-                                            Icons.person,
-                                            color: role == 'Staff'
-                                                ? Colors.black
-                                                : Colors.grey[600],
-                                            size: 20,
-                                          ),
-                                          const SizedBox(width: 6),
-                                          Text(
-                                            'Staff Login',
-                                            style: TextStyle(
-                                              fontWeight: FontWeight.w600,
-                                              color: role == 'Staff'
-                                                  ? Colors.black
-                                                  : Colors.grey[600],
-                                              fontSize: 14,
-                                            ),
-                                          ),
-                                        ],
-                                      ),
-                                    ),
-                                  ),
-                                ),
-                                Expanded(
-                                  child: GestureDetector(
-                                    onTap: () => setState(() => role = 'Admin'),
-                                    child: Container(
-                                      padding: const EdgeInsets.symmetric(
-                                        vertical: 12,
-                                      ),
-                                      decoration: BoxDecoration(
-                                        color: role == 'Admin'
-                                            ? Colors.yellow[600]
-                                            : Colors.transparent,
-                                        borderRadius: BorderRadius.circular(6),
-                                      ),
-                                      child: Row(
-                                        mainAxisAlignment:
-                                            MainAxisAlignment.center,
-                                        children: [
-                                          Icon(
-                                            Icons.shield,
-                                            color: role == 'Admin'
-                                                ? Colors.black
-                                                : Colors.grey[600],
-                                            size: 20,
-                                          ),
-                                          const SizedBox(width: 6),
-                                          Text(
-                                            'Admin Login',
-                                            style: TextStyle(
-                                              fontWeight: FontWeight.w600,
-                                              color: role == 'Admin'
-                                                  ? Colors.black
-                                                  : Colors.grey[600],
-                                              fontSize: 14,
-                                            ),
-                                          ),
-                                        ],
-                                      ),
-                                    ),
-                                  ),
-                                ),
-                              ],
-                            ),
-                          ),
-                          const SizedBox(height: 24),
-
-                          // ID Field
-                          Text(
-                            role == 'Staff' ? 'Staff ID' : 'Admin ID',
-                            style: TextStyle(
-                              fontSize: 14,
-                              fontWeight: FontWeight.w600,
-                              color: Colors.grey[800],
-                            ),
-                          ),
-                          const SizedBox(height: 8),
-                          TextField(
-                            controller: _idController,
-                            decoration: InputDecoration(
-                              hintText: role == 'Staff'
-                                  ? 'Enter Staff ID'
-                                  : 'Enter Admin ID',
-                              prefixIcon: Icon(
-                                Icons.person_outline,
-                                color: Colors.grey[600],
-                              ),
-                              border: OutlineInputBorder(
-                                borderRadius: BorderRadius.circular(8),
-                                borderSide: BorderSide(
-                                  color: Colors.grey[300]!,
-                                ),
-                              ),
-                              enabledBorder: OutlineInputBorder(
-                                borderRadius: BorderRadius.circular(8),
-                                borderSide: BorderSide(
-                                  color: Colors.grey[300]!,
-                                ),
-                              ),
-                              contentPadding: const EdgeInsets.symmetric(
-                                vertical: 14,
-                                horizontal: 16,
-                              ),
-                            ),
-                          ),
-                          const SizedBox(height: 16),
-
-                          // Password Field
-                          Text(
-                            'Password',
-                            style: TextStyle(
-                              fontSize: 14,
-                              fontWeight: FontWeight.w600,
-                              color: Colors.grey[800],
-                            ),
-                          ),
-                          const SizedBox(height: 8),
-                          TextField(
-                            controller: _passwordController,
-                            obscureText: _obscurePassword,
-                            decoration: InputDecoration(
-                              hintText: 'Enter your password',
-                              prefixIcon: Icon(
-                                Icons.lock_outline,
-                                color: Colors.grey[600],
-                              ),
-                              suffixIcon: GestureDetector(
-                                onTap: () => setState(
-                                  () => _obscurePassword = !_obscurePassword,
-                                ),
-                                child: Icon(
-                                  _obscurePassword
-                                      ? Icons.visibility_off
-                                      : Icons.visibility,
-                                  color: Colors.grey[600],
-                                ),
-                              ),
-                              border: OutlineInputBorder(
-                                borderRadius: BorderRadius.circular(8),
-                                borderSide: BorderSide(
-                                  color: Colors.grey[300]!,
-                                ),
-                              ),
-                              enabledBorder: OutlineInputBorder(
-                                borderRadius: BorderRadius.circular(8),
-                                borderSide: BorderSide(
-                                  color: Colors.grey[300]!,
-                                ),
-                              ),
-                              contentPadding: const EdgeInsets.symmetric(
-                                vertical: 14,
-                                horizontal: 16,
-                              ),
-                            ),
-                          ),
-                          const SizedBox(height: 24),
-
-                          // Sign In Button
-                          SizedBox(
-                            width: double.infinity,
-                            child: ElevatedButton.icon(
-                              icon: _isLoading
-                                  ? const SizedBox(
-                                      width: 18,
-                                      height: 18,
-                                      child: CircularProgressIndicator(
-                                        strokeWidth: 2,
-                                        valueColor:
-                                            AlwaysStoppedAnimation<Color>(
-                                              Colors.black,
-                                            ),
-                                      ),
-                                    )
-                                  : const Icon(Icons.login),
-                              label: Text(
-                                _isLoading ? 'Signing In...' : 'Sign In',
-                              ),
-                              onPressed: _isLoading ? null : _login,
-                              style: ElevatedButton.styleFrom(
-                                backgroundColor: Colors.yellow[600],
-                                foregroundColor: Colors.black,
-                                padding: const EdgeInsets.symmetric(
-                                  vertical: 14,
-                                ),
-                                shape: RoundedRectangleBorder(
-                                  borderRadius: BorderRadius.circular(8),
-                                ),
-                                textStyle: const TextStyle(
-                                  fontSize: 16,
-                                  fontWeight: FontWeight.w600,
-                                ),
-                              ),
-                            ),
-                          ),
-                        ],
-                      ),
-                    ),
-                    const SizedBox(height: 24),
-
-                    // Footer
-                    Text(
-                      '© 2025 Mutiara Attendance Management System',
-                      textAlign: TextAlign.center,
-                      style: TextStyle(fontSize: 12, color: Colors.grey[700]),
-                    ),
-                  ],
-                ),
+        const SizedBox(height: MamsSpace.lg),
+        Text('Password', style: labelStyle),
+        const SizedBox(height: MamsSpace.sm),
+        TextField(
+          controller: _passwordController,
+          obscureText: _obscurePassword,
+          textInputAction: TextInputAction.done,
+          autofillHints: const [AutofillHints.password],
+          onSubmitted: (_) {
+            if (!_isLoading) _login();
+          },
+          decoration: InputDecoration(
+            hintText: 'Enter your password',
+            prefixIcon: const Icon(LucideIcons.lock, size: 18, color: MamsColors.mutedText),
+            suffixIcon: IconButton(
+              tooltip: _obscurePassword ? 'Show password' : 'Hide password',
+              onPressed: () => setState(() => _obscurePassword = !_obscurePassword),
+              icon: Icon(
+                _obscurePassword ? LucideIcons.eyeOff : LucideIcons.eye,
+                size: 18,
+                color: MamsColors.mutedText,
               ),
             ),
           ),
         ),
+        const SizedBox(height: MamsSpace.xxl),
+        GoldButton(
+          label: _isLoading
+              ? 'Signing in...'
+              : (isStaff ? 'Sign in as staff' : 'Sign in as admin'),
+          trailingArrow: !_isLoading,
+          loading: _isLoading,
+          expand: true,
+          onPressed: _login,
+        ),
+        const SizedBox(height: MamsSpace.xxxl),
+        Text(
+          '© ${DateTime.now().year} KSoft · Mutiara Attendance Management System',
+          textAlign: TextAlign.center,
+          style: MamsText.body(size: 12, weight: FontWeight.w400, color: MamsColors.mutedText),
+        ),
+      ],
+    );
+  }
+}
+
+/// Left half of the desktop sign-in: ink surface with the brand story.
+class _BrandPanel extends StatelessWidget {
+  const _BrandPanel();
+
+  @override
+  Widget build(BuildContext context) {
+    return InkSurface(
+      radius: 0,
+      glow: false,
+      padding: const EdgeInsets.all(48),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Row(
+            children: [
+              const MamsLogo(size: 44, onDark: true),
+              const SizedBox(width: MamsSpace.md),
+              Text('MAMS', style: MamsText.display(size: 20, color: MamsColors.sidebarStrong)),
+            ],
+          ),
+          const Spacer(),
+          Text('KSOFT ATTENDANCE', style: MamsText.overline()),
+          const SizedBox(height: MamsSpace.lg),
+          Text.rich(
+            TextSpan(
+              children: [
+                const TextSpan(text: 'Your face is your\n'),
+                WidgetSpan(
+                  alignment: PlaceholderAlignment.baseline,
+                  baseline: TextBaseline.alphabetic,
+                  child: ShaderMask(
+                    blendMode: BlendMode.srcIn,
+                    shaderCallback: MamsColors.goldGradient.createShader,
+                    child: Text(
+                      'time card.',
+                      style: MamsText.display(size: 48, height: 1.05),
+                    ),
+                  ),
+                ),
+              ],
+            ),
+            style: MamsText.display(size: 48, height: 1.05, color: MamsColors.sidebarStrong),
+          ),
+          const SizedBox(height: MamsSpace.lg),
+          ConstrainedBox(
+            constraints: const BoxConstraints(maxWidth: 460),
+            child: Text(
+              'Check in in seconds with face recognition, see lateness at a glance '
+              'and handle leave without the paperwork.',
+              style: MamsText.body(
+                size: 15,
+                weight: FontWeight.w400,
+                color: MamsColors.sidebarText.withValues(alpha: 0.75),
+              ),
+            ),
+          ),
+          const SizedBox(height: MamsSpace.xxxl),
+          const Row(
+            children: [
+              Expanded(child: _FeatureTile(icon: LucideIcons.scanFace, label: 'Face check-in')),
+              SizedBox(width: MamsSpace.md),
+              Expanded(child: _FeatureTile(icon: LucideIcons.clockAlert, label: 'Late detection')),
+              SizedBox(width: MamsSpace.md),
+              Expanded(child: _FeatureTile(icon: LucideIcons.mapPin, label: 'Location verified')),
+            ],
+          ),
+        ],
+      ),
+    );
+  }
+}
+
+class _FeatureTile extends StatelessWidget {
+  const _FeatureTile({required this.icon, required this.label});
+
+  final IconData icon;
+  final String label;
+
+  @override
+  Widget build(BuildContext context) {
+    return Container(
+      padding: const EdgeInsets.all(MamsSpace.lg),
+      decoration: BoxDecoration(
+        color: MamsColors.sidebarRaised.withValues(alpha: 0.7),
+        borderRadius: BorderRadius.circular(MamsRadius.control),
+        border: Border.all(color: MamsColors.sidebarBorder),
+      ),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Icon(icon, size: 20, color: MamsColors.sidebarGold),
+          const SizedBox(height: MamsSpace.md),
+          Text(
+            label,
+            style: MamsText.body(weight: FontWeight.w600, color: MamsColors.sidebarStrong),
+          ),
+        ],
       ),
     );
   }
