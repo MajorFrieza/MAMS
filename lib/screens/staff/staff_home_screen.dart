@@ -1,6 +1,11 @@
+import 'package:cloud_firestore/cloud_firestore.dart';
+import 'package:firebase_auth/firebase_auth.dart';
 import 'package:flutter/material.dart';
-import 'leave_screen.dart';
+import 'package:lucide_icons_flutter/lucide_icons.dart';
+
+import '../../widgets/app_shell.dart';
 import 'clock_screen.dart';
+import 'leave_screen.dart';
 import 'notifications_screen.dart';
 import 'profile_screen.dart';
 
@@ -12,45 +17,98 @@ class StaffHomeScreen extends StatefulWidget {
 }
 
 class _StaffHomeScreenState extends State<StaffHomeScreen> {
-  int _currentIndex = 0;
+  String _name = '';
+  String _staffId = '';
 
-  final List<Widget> _screens = [
-    LeaveScreen(),
-    ClockScreen(),
-    NotificationsScreen(),
-    ProfileScreen(),
-    Center(child: Text('Clock In/Out')), // placeholder
-    Center(child: Text('Notifications')), // placeholder
-    Center(child: Text('Profile')), // placeholder
-  ];
+  // Built once so the tabs keep their state when the shell rebuilds.
+  final _clock = const ClockScreen();
+  final _leave = const LeaveScreen();
+  final _profile = const ProfileScreen();
 
   @override
-  Widget build(BuildContext context) {
-    return Scaffold(
-      body: _screens[_currentIndex],
-      bottomNavigationBar: BottomNavigationBar(
-        type: BottomNavigationBarType.fixed,
-        backgroundColor: Colors.yellow[700],
-        currentIndex: _currentIndex,
-        onTap: (index) => setState(() => _currentIndex = index),
-        selectedItemColor: Colors.black,
-        unselectedItemColor: Colors.grey,
-        items: [
-          BottomNavigationBarItem(
-            icon: Icon(Icons.calendar_today),
-            label: 'Leave',
-          ),
-          BottomNavigationBarItem(
-            icon: Icon(Icons.access_time),
-            label: 'Clock In/Out',
-          ),
-          BottomNavigationBarItem(
-            icon: Icon(Icons.notifications),
-            label: 'Notifications',
-          ),
-          BottomNavigationBarItem(icon: Icon(Icons.person), label: 'Profile'),
-        ],
+  void initState() {
+    super.initState();
+    _loadUser();
+  }
+
+  Future<void> _loadUser() async {
+    final user = FirebaseAuth.instance.currentUser;
+    if (user == null) return;
+    try {
+      final snap = await FirebaseFirestore.instance
+          .collection('users')
+          .doc(user.uid)
+          .get();
+      final data = snap.data() ?? {};
+      if (!mounted) return;
+      setState(() {
+        _name = (data['name'] ?? user.email ?? '').toString();
+        _staffId = (data['staffId'] ?? '').toString();
+      });
+    } catch (e) {
+      debugPrint('Staff home: could not load user: $e');
+    }
+  }
+
+  Future<void> _signOut() async {
+    await FirebaseAuth.instance.signOut();
+    if (!mounted) return;
+    Navigator.of(context).pushNamedAndRemoveUntil('/', (_) => false);
+  }
+
+  void _openNotifications() {
+    Navigator.of(context).push(
+      MaterialPageRoute(
+        builder: (_) => Scaffold(
+          appBar: AppBar(title: const Text('Notifications')),
+          body: const NotificationsScreen(),
+        ),
       ),
     );
   }
+
+  @override
+  Widget build(BuildContext context) {
+    final firstName = _name.split(RegExp(r'\s+')).first;
+    return AppShell(
+      portalLabel: 'Staff portal',
+      userName: _name.isEmpty ? 'Staff' : _name,
+      userSubtitle: _staffId.isEmpty ? 'Staff' : 'Staff ID $_staffId',
+      onSignOut: _signOut,
+      onNotifications: _openNotifications,
+      destinations: [
+        ShellDestination(
+          icon: LucideIcons.fingerprint,
+          label: 'Clock in',
+          title: firstName.isEmpty ? 'Clock in' : 'Hi, $firstName',
+          subtitle: formatLongDate(DateTime.now()),
+          child: _clock,
+        ),
+        ShellDestination(
+          icon: LucideIcons.calendar,
+          label: 'Leave',
+          title: 'Leave',
+          subtitle: 'Balances, requests and history',
+          child: _leave,
+        ),
+        ShellDestination(
+          icon: LucideIcons.user,
+          label: 'Profile',
+          title: 'Profile',
+          subtitle: 'Your details and working hours',
+          child: _profile,
+        ),
+      ],
+    );
+  }
+}
+
+/// "Monday, 7 December 2026".
+String formatLongDate(DateTime d) {
+  const days = ['Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday', 'Sunday'];
+  const months = [
+    'January', 'February', 'March', 'April', 'May', 'June',
+    'July', 'August', 'September', 'October', 'November', 'December',
+  ];
+  return '${days[d.weekday - 1]}, ${d.day} ${months[d.month - 1]} ${d.year}';
 }
