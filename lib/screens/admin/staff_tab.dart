@@ -6,6 +6,7 @@ import '../../services/admin_data.dart';
 import '../../services/staff_admin.dart';
 import '../../widgets/attendance_row.dart' show EmptyState, DividedColumn;
 import '../../widgets/ui/ui.dart';
+import 'form_dialog.dart';
 
 /// Admin "Staff": every staff account with add, edit, password reset and
 /// remove.
@@ -335,7 +336,7 @@ class _CreateStaffDialogState extends State<_CreateStaffDialog> {
 
   @override
   Widget build(BuildContext context) {
-    return _FormDialog(
+    return AdminFormDialog(
       title: 'Add staff',
       formKey: _formKey,
       busy: _busy,
@@ -455,7 +456,7 @@ class _EditStaffDialogState extends State<_EditStaffDialog> {
   @override
   Widget build(BuildContext context) {
     final s = widget.staff;
-    return _FormDialog(
+    return AdminFormDialog(
       title: 'Edit ${s.name}',
       subtitle: 'Staff ID ${s.staffId.isEmpty ? '—' : s.staffId} · ${s.email}',
       formKey: _formKey,
@@ -529,73 +530,6 @@ class _BalanceFields extends StatelessWidget {
             ),
           ],
         ),
-      ],
-    );
-  }
-}
-
-/// Shared dialog frame: title, fields with spacing, error line and actions.
-class _FormDialog extends StatelessWidget {
-  const _FormDialog({
-    required this.title,
-    required this.formKey,
-    required this.busy,
-    required this.error,
-    required this.submitLabel,
-    required this.onSubmit,
-    required this.fields,
-    this.subtitle,
-  });
-
-  final String title;
-  final String? subtitle;
-  final GlobalKey<FormState> formKey;
-  final bool busy;
-  final String? error;
-  final String submitLabel;
-  final VoidCallback onSubmit;
-  final List<Widget> fields;
-
-  @override
-  Widget build(BuildContext context) {
-    return AlertDialog(
-      insetPadding: const EdgeInsets.symmetric(horizontal: MamsSpace.lg, vertical: MamsSpace.xxl),
-      title: Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          Text(title, style: MamsText.display(size: 20)),
-          if (subtitle != null)
-            Text(subtitle!, style: MamsText.body(size: 13, weight: FontWeight.w400, color: MamsColors.mutedText)),
-        ],
-      ),
-      content: SizedBox(
-        width: 440,
-        child: SingleChildScrollView(
-          child: Form(
-            key: formKey,
-            child: Column(
-              mainAxisSize: MainAxisSize.min,
-              crossAxisAlignment: CrossAxisAlignment.stretch,
-              children: [
-                for (var i = 0; i < fields.length; i++) ...[
-                  if (i > 0) const SizedBox(height: MamsSpace.md),
-                  fields[i],
-                ],
-                if (error != null) ...[
-                  const SizedBox(height: MamsSpace.md),
-                  Text(error!, style: MamsText.body(size: 13, weight: FontWeight.w500, color: MamsColors.danger)),
-                ],
-              ],
-            ),
-          ),
-        ),
-      ),
-      actions: [
-        TextButton(
-          onPressed: busy ? null : () => Navigator.of(context).pop(),
-          child: const Text('Cancel'),
-        ),
-        GoldButton(label: submitLabel, loading: busy, onPressed: onSubmit),
       ],
     );
   }

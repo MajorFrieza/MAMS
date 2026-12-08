@@ -6,6 +6,7 @@ import '../../services/working_hours.dart';
 import '../../utils/formatters.dart';
 import '../../widgets/attendance_row.dart' show EmptyState, DividedColumn;
 import '../../widgets/ui/ui.dart';
+import 'mark_attendance_dialog.dart';
 
 /// Admin "Attendance overview": today's numbers, this week's chart and the
 /// live list of today's check-ins.
@@ -74,14 +75,16 @@ class OverviewTab extends StatelessWidget {
         final rows = <Widget>[];
         for (var i = 0; i < tiles.length; i += perRow) {
           if (i > 0) rows.add(const SizedBox(height: MamsSpace.lg));
-          rows.add(Row(
-            children: [
-              for (var j = i; j < i + perRow; j++) ...[
-                if (j > i) const SizedBox(width: MamsSpace.lg),
-                Expanded(child: tiles[j]),
+          rows.add(
+            Row(
+              children: [
+                for (var j = i; j < i + perRow; j++) ...[
+                  if (j > i) const SizedBox(width: MamsSpace.lg),
+                  Expanded(child: tiles[j]),
+                ],
               ],
-            ],
-          ));
+            ),
+          );
         }
         return Column(children: rows);
       },
@@ -106,12 +109,8 @@ class _WeekPanel extends StatelessWidget {
     final counts = {
       for (final d in days)
         d: (
-          onTime: data.week
-              .where((e) => _same(e.day, d) && !e.isLate && staffIds.contains(e.uid))
-              .length,
-          late: data.week
-              .where((e) => _same(e.day, d) && e.isLate && staffIds.contains(e.uid))
-              .length,
+          onTime: data.week.where((e) => _same(e.day, d) && !e.isLate && staffIds.contains(e.uid)).length,
+          late: data.week.where((e) => _same(e.day, d) && e.isLate && staffIds.contains(e.uid)).length,
         ),
     };
     final max = counts.values.fold<int>(0, (m, c) => c.onTime + c.late > m ? c.onTime + c.late : m);
@@ -163,24 +162,26 @@ class _WeekPanel extends StatelessWidget {
     );
   }
 
-  static bool _same(DateTime a, DateTime b) =>
-      a.year == b.year && a.month == b.month && a.day == b.day;
+  static bool _same(DateTime a, DateTime b) => a.year == b.year && a.month == b.month && a.day == b.day;
 
   Widget _legend(Color? color, String label) => Row(
-        children: [
-          Container(
-            width: 10,
-            height: 10,
-            decoration: BoxDecoration(
-              color: color,
-              gradient: color == null ? MamsColors.goldGradient : null,
-              borderRadius: BorderRadius.circular(2),
-            ),
-          ),
-          const SizedBox(width: 6),
-          Text(label, style: MamsText.body(size: 12, weight: FontWeight.w400, color: MamsColors.mutedText)),
-        ],
-      );
+    children: [
+      Container(
+        width: 10,
+        height: 10,
+        decoration: BoxDecoration(
+          color: color,
+          gradient: color == null ? MamsColors.goldGradient : null,
+          borderRadius: BorderRadius.circular(2),
+        ),
+      ),
+      const SizedBox(width: 6),
+      Text(
+        label,
+        style: MamsText.body(size: 12, weight: FontWeight.w400, color: MamsColors.mutedText),
+      ),
+    ],
+  );
 }
 
 class _Bar extends StatelessWidget {
@@ -217,7 +218,10 @@ class _Bar extends StatelessWidget {
                   : Column(
                       children: [
                         if (late > 0)
-                          Expanded(flex: late, child: const ColoredBox(color: MamsColors.warning, child: SizedBox.expand())),
+                          Expanded(
+                            flex: late,
+                            child: const ColoredBox(color: MamsColors.warning, child: SizedBox.expand()),
+                          ),
                         if (onTime > 0)
                           Expanded(
                             flex: onTime,
@@ -286,7 +290,11 @@ class _TodayPanel extends StatelessWidget {
               : (onLeave.contains(s.uid) ? 'Leave' : 'Absent'),
         ),
     ];
-    int rank(String status) => switch (status) { 'Present' || 'Late' => 0, 'Leave' => 1, _ => 2 };
+    int rank(String status) => switch (status) {
+      'Present' || 'Late' => 0,
+      'Leave' => 1,
+      _ => 2,
+    };
     rows.sort((a, b) {
       final r = rank(a.status).compareTo(rank(b.status));
       if (r != 0) return r;
@@ -304,37 +312,54 @@ class _TodayPanel extends StatelessWidget {
       child: DividedColumn(
         children: [
           for (final r in rows)
-            Padding(
-              padding: const EdgeInsets.symmetric(vertical: 10),
-              child: Row(
-                children: [
-                  AvatarInitials(r.staff.name),
-                  const SizedBox(width: MamsSpace.md),
-                  Expanded(
-                    child: Column(
-                      crossAxisAlignment: CrossAxisAlignment.start,
-                      children: [
-                        Text(
-                          r.staff.name,
-                          overflow: TextOverflow.ellipsis,
-                          style: MamsText.body(weight: FontWeight.w600),
-                        ),
-                        Text(
-                          '${r.staff.department.isNotEmpty ? r.staff.department : 'ID ${r.staff.staffId}'}'
-                          ' · ${r.entry == null ? '—' : trimClock(r.entry!.checkIn)}',
-                          overflow: TextOverflow.ellipsis,
-                          style: MamsText.body(size: 12, weight: FontWeight.w400, color: MamsColors.mutedText),
-                        ),
-                      ],
+            InkWell(
+              onTap: () => _mark(context, r.staff),
+              borderRadius: BorderRadius.circular(MamsRadius.input),
+              child: Padding(
+                padding: const EdgeInsets.symmetric(vertical: 10),
+                child: Row(
+                  children: [
+                    AvatarInitials(r.staff.name),
+                    const SizedBox(width: MamsSpace.md),
+                    Expanded(
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          Text(
+                            r.staff.name,
+                            overflow: TextOverflow.ellipsis,
+                            style: MamsText.body(weight: FontWeight.w600),
+                          ),
+                          Text(
+                            '${r.staff.department.isNotEmpty ? r.staff.department : 'ID ${r.staff.staffId}'}'
+                            ' · ${r.entry == null ? '—' : trimClock(r.entry!.checkIn)}'
+                            '${r.entry?.manual == true ? ' · by admin' : ''}',
+                            overflow: TextOverflow.ellipsis,
+                            style: MamsText.body(
+                              size: 12,
+                              weight: FontWeight.w400,
+                              color: MamsColors.mutedText,
+                            ),
+                          ),
+                        ],
+                      ),
                     ),
-                  ),
-                  const SizedBox(width: MamsSpace.md),
-                  StatusPill.fromText(r.status),
-                ],
+                    const SizedBox(width: MamsSpace.md),
+                    StatusPill.fromText(r.status),
+                    const SizedBox(width: MamsSpace.xs),
+                    const Icon(LucideIcons.chevronRight, size: 16, color: MamsColors.mutedText),
+                  ],
+                ),
               ),
             ),
         ],
       ),
     );
+  }
+
+  Future<void> _mark(BuildContext context, StaffMember staff) async {
+    final message = await showMarkAttendanceDialog(context, data: data, staff: staff);
+    if (message == null || !context.mounted) return;
+    ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(message)));
   }
 }

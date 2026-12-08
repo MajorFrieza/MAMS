@@ -100,3 +100,10 @@ String trimClock(String? text) {
   final t = text.trim();
   return t.startsWith('0') ? t.substring(1) : t;
 }
+
+/// "08:24 AM": the clock text stored on attendance records.
+String formatClockTime(int hour, int minute) {
+  final h12 = hour % 12 == 0 ? 12 : hour % 12;
+  final period = hour < 12 ? 'AM' : 'PM';
+  return '${h12.toString().padLeft(2, '0')}:${minute.toString().padLeft(2, '0')} $period';
+}

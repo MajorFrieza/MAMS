@@ -66,9 +66,16 @@ service cloud.firestore {
       );
 
       // Staff record their own check-ins; only an admin can delete a record.
+      // Only an admin can mark a record as entered by hand (manual, markedBy).
       match /attendance/{recordId} {
         allow read: if isOwner(uid) || isAdmin();
-        allow create, update: if isMember(uid) || isAdmin();
+        allow create: if isAdmin() || (
+          isMember(uid)
+          && !request.resource.data.keys().hasAny(['manual', 'markedBy', 'markedByName'])
+        );
+        allow update: if isAdmin() || (
+          isMember(uid) && unchanged(['manual', 'markedBy', 'markedByName'])
+        );
         allow delete: if isAdmin();
       }
 

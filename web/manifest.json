@@ -1,12 +1,12 @@
 {
-    "name": "mams",
-    "short_name": "mams",
+    "name": "MAMS · Mutiara Attendance",
+    "short_name": "MAMS",
     "start_url": ".",
     "display": "standalone",
-    "background_color": "#0175C2",
-    "theme_color": "#0175C2",
-    "description": "A new Flutter project.",
-    "orientation": "portrait-primary",
+    "background_color": "#FCFAF6",
+    "theme_color": "#120F0B",
+    "description": "Mutiara Attendance Management System: attendance, leave and staff in one place.",
+    "orientation": "any",
     "prefer_related_applications": false,
     "icons": [
         {

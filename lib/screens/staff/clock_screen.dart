@@ -1,5 +1,6 @@
 import 'dart:async';
 
+import 'package:flutter/foundation.dart' show kIsWeb;
 import 'package:flutter/material.dart';
 import 'package:geolocator/geolocator.dart';
 import 'package:lucide_icons_flutter/lucide_icons.dart';
@@ -74,8 +75,13 @@ class _ClockScreenState extends State<ClockScreen> {
     _timer = Timer.periodic(const Duration(seconds: 1), (_) => _updateDateTime());
     _loadTodayAttendance();
     _loadSummary();
-    _loadCurrentLocation();
-    _refreshGeofence();
+    // Check-in needs the phone's camera and GPS, so the web skips both.
+    if (kIsWeb) {
+      _checkingGeo = false;
+    } else {
+      _loadCurrentLocation();
+      _refreshGeofence();
+    }
   }
 
   Future<void> _loadTodayAttendance() async {
@@ -100,8 +106,9 @@ class _ClockScreenState extends State<ClockScreen> {
               !_dayComplete &&
               record.checkInTime != null &&
               record.checkOutTime == null &&
-              (record.faceImagePath != null &&
-                  record.faceImagePath!.isNotEmpty);
+              (record.manual ||
+                  (record.faceImagePath != null &&
+                      record.faceImagePath!.isNotEmpty));
         });
       }
     } catch (e) {
@@ -338,7 +345,7 @@ class _ClockScreenState extends State<ClockScreen> {
     return RefreshIndicator(
       color: MamsColors.gold,
       onRefresh: () async {
-        await Future.wait([_loadTodayAttendance(), _loadSummary(), _refreshGeofence()]);
+        await Future.wait([_loadTodayAttendance(), _loadSummary(), if (!kIsWeb) _refreshGeofence()]);
       },
       child: ListView(
         padding: EdgeInsets.all(pad),
@@ -590,7 +597,7 @@ class _HeroCard extends StatelessWidget {
               ),
               const SizedBox(height: MamsSpace.xxxl),
               _action(sm),
-              if (!s._checkingGeo && !s._geoAllowed && !s._dayComplete) ...[
+              if (!kIsWeb && !s._checkingGeo && !s._geoAllowed && !s._dayComplete) ...[
                 const SizedBox(height: MamsSpace.md),
                 _geoProblem(),
               ],
@@ -603,6 +610,9 @@ class _HeroCard extends StatelessWidget {
 
   Widget _geoText() {
     final s = state;
+    if (kIsWeb) {
+      return const _InfoText(icon: LucideIcons.mapPin, text: _ClockScreenState._officeName);
+    }
     if (s._checkingGeo) {
       return const _InfoText(icon: LucideIcons.mapPin, text: 'Checking location…');
     }
@@ -634,13 +644,15 @@ class _HeroCard extends StatelessWidget {
         label: 'Checked in at',
         value: trimClock(record.checkInTime),
         status: record.status,
-        action: _OutlineInkButton(
+        action: kIsWeb ? null : _OutlineInkButton(
           label: s._starting ? 'Preparing…' : 'Check out',
           loading: s._starting,
           onPressed: canUseGeo && !s._starting ? s._checkOut : null,
         ),
       );
     }
+
+    if (kIsWeb) return const _PhoneOnlyNote();
 
     return GoldButton(
       label: s._checkingGeo
@@ -688,6 +700,41 @@ class _HeroCard extends StatelessWidget {
               style: TextButton.styleFrom(foregroundColor: MamsColors.sidebarGold),
               child: const Text('Retry'),
             ),
+        ],
+      ),
+    );
+  }
+}
+
+/// Shown on the web in place of the check-in button: check-in needs the
+/// phone's camera and GPS.
+class _PhoneOnlyNote extends StatelessWidget {
+  const _PhoneOnlyNote();
+
+  @override
+  Widget build(BuildContext context) {
+    return Container(
+      width: double.infinity,
+      padding: const EdgeInsets.all(MamsSpace.lg),
+      decoration: BoxDecoration(
+        color: MamsColors.sidebarRaised.withValues(alpha: 0.7),
+        borderRadius: BorderRadius.circular(MamsRadius.control),
+        border: Border.all(color: MamsColors.sidebarBorder),
+      ),
+      child: Row(
+        children: [
+          const Icon(LucideIcons.smartphone, size: 20, color: MamsColors.sidebarGold),
+          const SizedBox(width: MamsSpace.md),
+          Expanded(
+            child: Text(
+              'Check in and out from the MAMS app on your phone. It uses your camera and location.',
+              style: MamsText.body(
+                size: 13,
+                weight: FontWeight.w400,
+                color: MamsColors.sidebarText.withValues(alpha: 0.85),
+              ),
+            ),
+          ),
         ],
       ),
     );

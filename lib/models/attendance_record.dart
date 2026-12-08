@@ -12,6 +12,9 @@ class AttendanceRecord {
   final DateTime createdAt;
   final DateTime? updatedAt;
 
+  /// Entered by an admin (no face scan or location).
+  final bool manual;
+
   AttendanceRecord({
     this.id,
     required this.date,
@@ -23,6 +26,7 @@ class AttendanceRecord {
     this.locationAddress,
     DateTime? createdAt,
     this.updatedAt,
+    this.manual = false,
   }) : createdAt = createdAt ?? DateTime.now();
 
   /// Convert AttendanceRecord to JSON for Firestore
@@ -64,6 +68,7 @@ class AttendanceRecord {
           ? parseDate(map['createdAt'])
           : DateTime.now(),
       updatedAt: map['updatedAt'] != null ? parseDate(map['updatedAt']) : null,
+      manual: map['manual'] == true,
     );
   }
 
@@ -97,6 +102,7 @@ class AttendanceRecord {
       locationAddress: locationAddress ?? this.locationAddress,
       createdAt: createdAt ?? this.createdAt,
       updatedAt: updatedAt ?? this.updatedAt,
+      manual: manual,
     );
   }
 

@@ -40,6 +40,7 @@ class _AdminHomeScreenState extends State<AdminHomeScreen> {
       final snap = await FirebaseFirestore.instance.collection('users').doc(user.uid).get();
       if (!mounted) return;
       setState(() => _name = (snap.data()?['name'] ?? user.email ?? '').toString());
+      if (_name.isNotEmpty) _data.adminName = _name;
     } catch (e) {
       debugPrint('Admin name: $e');
     }

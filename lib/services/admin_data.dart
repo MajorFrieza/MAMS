@@ -51,6 +51,7 @@ class AttendanceEntry {
     required this.status,
     this.checkIn,
     this.checkOut,
+    this.manual = false,
   });
 
   final String uid;
@@ -60,6 +61,9 @@ class AttendanceEntry {
   final String status;
   final String? checkIn;
   final String? checkOut;
+
+  /// Entered by an admin rather than by the staff member's face check-in.
+  final bool manual;
 
   bool get isLate => status.toLowerCase() == 'late';
 }
@@ -196,6 +200,9 @@ class AdminData extends ChangeNotifier {
   }
 
   final List<StreamSubscription> _subs = [];
+
+  /// The signed-in admin's name, saved on records they mark by hand.
+  String adminName = 'Admin';
   StreamSubscription? _weekSub;
   Timer? _midnight;
 
@@ -237,6 +244,7 @@ class AdminData extends ChangeNotifier {
               status: (doc.data()['status'] ?? 'Present').toString(),
               checkIn: doc.data()['checkInTime'] as String?,
               checkOut: doc.data()['checkOutTime'] as String?,
+              manual: doc.data()['manual'] == true,
             ),
       ];
       weekLoaded = true;
@@ -336,6 +344,76 @@ class AdminData extends ChangeNotifier {
     } finally {
       _deciding.remove(key);
       notifyListeners();
+    }
+  }
+
+  // ---------------------------------------------------------------------------
+  // Manual attendance
+  // ---------------------------------------------------------------------------
+
+  CollectionReference<Map<String, dynamic>> _attendanceOf(String uid) =>
+      FirebaseFirestore.instance.collection('users').doc(uid).collection('attendance');
+
+  /// The record for [uid] on [day], if there is one.
+  Future<DocumentSnapshot<Map<String, dynamic>>?> attendanceOn(String uid, DateTime day) async {
+    final start = _Dates.dateOnly(day);
+    final snap = await _attendanceOf(uid)
+        .where('date', isGreaterThanOrEqualTo: Timestamp.fromDate(start))
+        .where('date', isLessThan: Timestamp.fromDate(start.add(const Duration(days: 1))))
+        .limit(1)
+        .get();
+    return snap.docs.isEmpty ? null : snap.docs.first;
+  }
+
+  /// Creates or corrects [staff]'s record for [day] by hand. Times use the
+  /// same "08:24 AM" text as face check-ins. Returns null when saved, or a
+  /// message to show.
+  Future<String?> markAttendance({
+    required StaffMember staff,
+    required DateTime day,
+    required String checkIn,
+    String? checkOut,
+    required String status,
+    String note = '',
+    required String adminUid,
+    required String adminName,
+  }) async {
+    try {
+      final existing = await attendanceOn(staff.uid, day);
+      final fields = <String, dynamic>{
+        'checkInTime': checkIn,
+        'checkOutTime': checkOut,
+        'status': status,
+        'manual': true,
+        'markedBy': adminUid,
+        'markedByName': adminName,
+        'manualNote': note.trim(),
+        'updatedAt': FieldValue.serverTimestamp(),
+      };
+      if (existing == null) {
+        await _attendanceOf(staff.uid).add({
+          ...fields,
+          'date': Timestamp.fromDate(_Dates.dateOnly(day)),
+          'locationAddress': 'Marked by admin',
+          'createdAt': FieldValue.serverTimestamp(),
+        });
+      } else {
+        await existing.reference.update(fields);
+      }
+      return null;
+    } catch (e) {
+      return 'Could not save attendance: $e';
+    }
+  }
+
+  /// Deletes [staff]'s record for [day]. Returns null when done.
+  Future<String?> clearAttendance(StaffMember staff, DateTime day) async {
+    try {
+      final existing = await attendanceOn(staff.uid, day);
+      await existing?.reference.delete();
+      return null;
+    } catch (e) {
+      return 'Could not remove attendance: $e';
     }
   }
 
