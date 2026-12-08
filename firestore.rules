@@ -105,5 +105,10 @@ service cloud.firestore {
     match /{path=**}/leaveRequests/{requestId} {
       allow read: if isAdmin();
     }
+
+    // Admin overview reads this week's attendance across all staff.
+    match /{path=**}/attendance/{recordId} {
+      allow read: if isAdmin();
+    }
   }
 }

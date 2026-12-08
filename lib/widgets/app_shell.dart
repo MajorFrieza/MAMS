@@ -69,6 +69,7 @@ class AppShell extends StatefulWidget {
     required this.onSignOut,
     this.onNotifications,
     this.hasUnreadNotifications = false,
+    this.bellOpensTab,
     this.initialIndex = 0,
   });
 
@@ -82,6 +83,10 @@ class AppShell extends StatefulWidget {
   /// Shows the bell when set.
   final VoidCallback? onNotifications;
   final bool hasUnreadNotifications;
+
+  /// Instead of [onNotifications], the bell switches to this tab (e.g. the
+  /// admin's Approvals tab).
+  final int? bellOpensTab;
   final int initialIndex;
 
   @override
@@ -97,6 +102,8 @@ class _AppShellState extends State<AppShell> {
   Widget build(BuildContext context) {
     final desktop = MamsSpace.isDesktop(context);
     final current = widget.destinations[_index];
+    final bellTab = widget.bellOpensTab;
+    final onBell = widget.onNotifications ?? (bellTab == null ? null : () => _select(bellTab));
     final content = IndexedStack(
       index: _index,
       children: [for (final d in widget.destinations) d.child],
@@ -123,7 +130,7 @@ class _AppShellState extends State<AppShell> {
                   _Header(
                     destination: current,
                     desktop: true,
-                    onNotifications: widget.onNotifications,
+                    onNotifications: onBell,
                     hasUnread: widget.hasUnreadNotifications,
                     onSignOut: widget.onSignOut,
                   ),
@@ -157,7 +164,7 @@ class _AppShellState extends State<AppShell> {
                 _Header(
                   destination: current,
                   desktop: false,
-                  onNotifications: widget.onNotifications,
+                  onNotifications: onBell,
                   hasUnread: widget.hasUnreadNotifications,
                   onSignOut: widget.onSignOut,
                 ),
