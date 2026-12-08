@@ -49,21 +49,17 @@ class _ClockScreenState extends State<ClockScreen> {
   bool _loadingSummary = true;
   final _notifications = LeaveNotifications.unread();
 
-  // Tok location ofis Mtech
+  // Active location: Mtech office.
   //static const double _officeLat = 1.606466;
   //static const double _officeLng = 110.342264;
 
-  //Tok location Fakulti
-  //static const double _officeLat = 1.468160;
-  //static const double _officeLng = 110.429021;
-
-  //tok location rumah apiz
-  //static const double _officeLat = 1.5902946383440368;
-  //static const double _officeLng = 110.41580373862368;
-  // Active location: Mtech office.
-  static const double _officeLat = 1.606466;
-  static const double _officeLng = 110.342264;
+  // TEST location: Chancellery UNIMAS. Switch back to Mtech before committing.
+  static const double _officeLat = 1.4651840; // from the phone's GPS reading
+  static const double _officeLng = 110.4279995;
   static const double _allowedRadiusMeters = 150;
+
+  /// Most GPS error we forgive when checking the radius.
+  static const double _maxAccuracyLeewayMeters = 50;
   static const String _officeName = 'KSoft HQ';
   bool _dayComplete = false;
   int _currentDay = DateTime.now().day;
@@ -72,7 +68,10 @@ class _ClockScreenState extends State<ClockScreen> {
   void initState() {
     super.initState();
     _updateDateTime();
-    _timer = Timer.periodic(const Duration(seconds: 1), (_) => _updateDateTime());
+    _timer = Timer.periodic(
+      const Duration(seconds: 1),
+      (_) => _updateDateTime(),
+    );
     _loadTodayAttendance();
     _loadSummary();
     // Check-in needs the phone's camera and GPS, so the web skips both.
@@ -120,7 +119,11 @@ class _ClockScreenState extends State<ClockScreen> {
   Future<void> _loadSummary() async {
     final now = DateTime.now();
     final monthStart = DateTime(now.year, now.month, 1).toUtc();
-    final monthEnd = DateTime(now.year, now.month + 1, 1).subtract(const Duration(seconds: 1));
+    final monthEnd = DateTime(
+      now.year,
+      now.month + 1,
+      1,
+    ).subtract(const Duration(seconds: 1));
     final results = await Future.wait([
       _attendanceDb.getAttendanceStats(monthStart, monthEnd),
       _attendanceDb.getLastNAttendance(6),
@@ -288,9 +291,15 @@ class _ClockScreenState extends State<ClockScreen> {
         _officeLat,
         _officeLng,
       );
-      final allowed = distance <= _allowedRadiusMeters;
+      // GPS is rarely exact, especially indoors. Give credit for the phone's
+      // reported accuracy, capped so nobody can check in from far away.
+      final accuracy = pos.accuracy.isFinite ? pos.accuracy : 0.0;
+      final leeway = accuracy.clamp(0.0, _maxAccuracyLeewayMeters);
+      final allowed = distance - leeway <= _allowedRadiusMeters;
       debugPrint(
-        'Geofence check -> device: (${pos.latitude}, ${pos.longitude}), office: ($_officeLat, $_officeLng), distance: ${distance.toStringAsFixed(2)}m, allowed <= $_allowedRadiusMeters',
+        'Geofence check -> device: (${pos.latitude}, ${pos.longitude}), '
+        'office: ($_officeLat, $_officeLng), distance: ${distance.toStringAsFixed(1)}m, '
+        'accuracy: ±${accuracy.toStringAsFixed(1)}m, allowed: $allowed',
       );
       if (!mounted) return;
       setState(() {
@@ -298,7 +307,10 @@ class _ClockScreenState extends State<ClockScreen> {
         _geoNoFix = false;
         _geoMessage = allowed
             ? 'Within office geofence'
-            : 'You are ${distance.round()} m from the office. Move within $_allowedRadiusMeters m to clock in or out.';
+            : 'You are about ${distance.round()} m from the office '
+                  '(GPS accuracy ±${accuracy.round()} m). Move within '
+                  '${_allowedRadiusMeters.round()} m, or step outside or near a '
+                  'window for a better signal, then tap Retry.';
         _checkingGeo = false;
       });
     } catch (e) {
@@ -313,9 +325,9 @@ class _ClockScreenState extends State<ClockScreen> {
   }
 
   void _openNotifications() {
-    Navigator.of(context).push(
-      MaterialPageRoute(builder: (_) => const NotificationsScreen()),
-    );
+    Navigator.of(
+      context,
+    ).push(MaterialPageRoute(builder: (_) => const NotificationsScreen()));
   }
 
   @override
@@ -345,7 +357,11 @@ class _ClockScreenState extends State<ClockScreen> {
     return RefreshIndicator(
       color: MamsColors.gold,
       onRefresh: () async {
-        await Future.wait([_loadTodayAttendance(), _loadSummary(), if (!kIsWeb) _refreshGeofence()]);
+        await Future.wait([
+          _loadTodayAttendance(),
+          _loadSummary(),
+          if (!kIsWeb) _refreshGeofence(),
+        ]);
       },
       child: ListView(
         padding: EdgeInsets.all(pad),
@@ -408,7 +424,8 @@ class _ClockScreenState extends State<ClockScreen> {
       for (final n in leave)
         _Note(
           title: n.isApproved ? 'Leave approved' : 'Leave rejected',
-          body: 'Your ${_leaveWord(n.leaveType)} leave'
+          body:
+              'Your ${_leaveWord(n.leaveType)} leave'
               '${n.startDate == null ? '' : ' on ${_leaveDates(n.startDate!, n.endDate)}'} '
               'was ${n.isApproved ? 'approved' : 'rejected'}.',
           when: n.updatedAt,
@@ -419,13 +436,20 @@ class _ClockScreenState extends State<ClockScreen> {
       final day = r.date.toLocal();
       if (r.status.toLowerCase() != 'late' || day.isBefore(weekAgo)) continue;
       final t = parseClockTime(r.checkInTime);
-      notes.add(_Note(
-        title: 'Late check-in recorded',
-        body: 'You checked in at ${trimClock(r.checkInTime)} on ${weekdayName(day.weekday)}.',
-        when: t == null ? day : DateTime(day.year, day.month, day.day, t.hour, t.minute),
-      ));
+      notes.add(
+        _Note(
+          title: 'Late check-in recorded',
+          body:
+              'You checked in at ${trimClock(r.checkInTime)} on ${weekdayName(day.weekday)}.',
+          when: t == null
+              ? day
+              : DateTime(day.year, day.month, day.day, t.hour, t.minute),
+        ),
+      );
     }
-    notes.sort((a, b) => (b.when ?? DateTime(0)).compareTo(a.when ?? DateTime(0)));
+    notes.sort(
+      (a, b) => (b.when ?? DateTime(0)).compareTo(a.when ?? DateTime(0)),
+    );
     return notes;
   }
 
@@ -433,7 +457,9 @@ class _ClockScreenState extends State<ClockScreen> {
       type.toLowerCase().replaceAll(' leave', '').trim();
 
   static String _leaveDates(DateTime start, DateTime? end) {
-    if (end == null || DateUtils.isSameDay(start, end)) return formatDayShortMonth(start);
+    if (end == null || DateUtils.isSameDay(start, end)) {
+      return formatDayShortMonth(start);
+    }
     return '${formatDayShortMonth(start)} – ${formatDayShortMonth(end)}';
   }
 
@@ -449,7 +475,11 @@ class _ClockScreenState extends State<ClockScreen> {
               snap.hasError
                   ? 'Notifications could not load.'
                   : "You're all caught up. Leave decisions and late check-ins show up here.",
-              style: MamsText.body(size: 13, weight: FontWeight.w400, color: MamsColors.mutedText),
+              style: MamsText.body(
+                size: 13,
+                weight: FontWeight.w400,
+                color: MamsColors.mutedText,
+              ),
             );
           }
           return GestureDetector(
@@ -476,7 +506,9 @@ class _ClockScreenState extends State<ClockScreen> {
           ? null
           : TextButton(
               onPressed: () => Navigator.of(context).push(
-                MaterialPageRoute(builder: (_) => const AttendanceHistoryScreen()),
+                MaterialPageRoute(
+                  builder: (_) => const AttendanceHistoryScreen(),
+                ),
               ),
               child: const Text('View all'),
             ),
@@ -486,12 +518,14 @@ class _ClockScreenState extends State<ClockScreen> {
               child: Center(child: CircularProgressIndicator()),
             )
           : _recent.isEmpty
-              ? const EmptyState(
-                  icon: LucideIcons.history,
-                  title: 'No attendance yet',
-                  message: 'Your check-ins will appear here.',
-                )
-              : DividedColumn(children: [for (final r in _recent) AttendanceRow(r)]),
+          ? const EmptyState(
+              icon: LucideIcons.history,
+              title: 'No attendance yet',
+              message: 'Your check-ins will appear here.',
+            )
+          : DividedColumn(
+              children: [for (final r in _recent) AttendanceRow(r)],
+            ),
     );
   }
 }
@@ -519,7 +553,10 @@ class _NoteRow extends StatelessWidget {
           margin: const EdgeInsets.only(top: 6),
           width: 8,
           height: 8,
-          decoration: const BoxDecoration(color: MamsColors.gold, shape: BoxShape.circle),
+          decoration: const BoxDecoration(
+            color: MamsColors.gold,
+            shape: BoxShape.circle,
+          ),
         ),
         const SizedBox(width: MamsSpace.md),
         Expanded(
@@ -529,7 +566,11 @@ class _NoteRow extends StatelessWidget {
               Text(note.title, style: MamsText.body(weight: FontWeight.w600)),
               Text(
                 note.body,
-                style: MamsText.body(size: 12, weight: FontWeight.w400, color: MamsColors.mutedText),
+                style: MamsText.body(
+                  size: 12,
+                  weight: FontWeight.w400,
+                  color: MamsColors.mutedText,
+                ),
               ),
             ],
           ),
@@ -538,7 +579,11 @@ class _NoteRow extends StatelessWidget {
           const SizedBox(width: MamsSpace.md),
           Text(
             shortAgo(note.when!),
-            style: MamsText.body(size: 12, weight: FontWeight.w400, color: MamsColors.mutedText),
+            style: MamsText.body(
+              size: 12,
+              weight: FontWeight.w400,
+              color: MamsColors.mutedText,
+            ),
           ),
         ],
       ],
@@ -560,7 +605,9 @@ class _HeroCard extends StatelessWidget {
       builder: (context, constraints) {
         // Tailwind's "sm" breakpoint, applied to the card's own width.
         final sm = constraints.maxWidth >= 560;
-        final hoursToday = WorkingHours.getFormattedHours(malaysiaNow().weekday);
+        final hoursToday = WorkingHours.getFormattedHours(
+          malaysiaNow().weekday,
+        );
         return InkSurface(
           radius: MamsRadius.hero,
           padding: EdgeInsets.all(sm ? MamsSpace.xxxl : MamsSpace.xxl),
@@ -571,7 +618,10 @@ class _HeroCard extends StatelessWidget {
                 children: [
                   const LiveDot(),
                   const SizedBox(width: 2),
-                  Text('LIVE', style: MamsText.overline().copyWith(letterSpacing: 3)),
+                  Text(
+                    'LIVE',
+                    style: MamsText.overline().copyWith(letterSpacing: 3),
+                  ),
                 ],
               ),
               const SizedBox(height: MamsSpace.lg),
@@ -597,7 +647,10 @@ class _HeroCard extends StatelessWidget {
               ),
               const SizedBox(height: MamsSpace.xxxl),
               _action(sm),
-              if (!kIsWeb && !s._checkingGeo && !s._geoAllowed && !s._dayComplete) ...[
+              if (!kIsWeb &&
+                  !s._checkingGeo &&
+                  !s._geoAllowed &&
+                  !s._dayComplete) ...[
                 const SizedBox(height: MamsSpace.md),
                 _geoProblem(),
               ],
@@ -611,17 +664,28 @@ class _HeroCard extends StatelessWidget {
   Widget _geoText() {
     final s = state;
     if (kIsWeb) {
-      return const _InfoText(icon: LucideIcons.mapPin, text: _ClockScreenState._officeName);
+      return const _InfoText(
+        icon: LucideIcons.mapPin,
+        text: _ClockScreenState._officeName,
+      );
     }
     if (s._checkingGeo) {
-      return const _InfoText(icon: LucideIcons.mapPin, text: 'Checking location…');
+      return const _InfoText(
+        icon: LucideIcons.mapPin,
+        text: 'Checking location…',
+      );
     }
     if (s._geoAllowed) {
-      return const _InfoText(icon: LucideIcons.mapPin, text: '${_ClockScreenState._officeName} · in range');
+      return const _InfoText(
+        icon: LucideIcons.mapPin,
+        text: '${_ClockScreenState._officeName} · in range',
+      );
     }
     return _InfoText(
       icon: LucideIcons.mapPinOff,
-      text: s._geoNoFix ? 'Location off' : '${_ClockScreenState._officeName} · out of range',
+      text: s._geoNoFix
+          ? 'Location off'
+          : '${_ClockScreenState._officeName} · out of range',
       warn: true,
     );
   }
@@ -634,7 +698,8 @@ class _HeroCard extends StatelessWidget {
     if (s._dayComplete && record != null) {
       return _CheckedBox(
         label: 'Done for today',
-        value: '${trimClock(record.checkInTime)} – ${trimClock(record.checkOutTime)}',
+        value:
+            '${trimClock(record.checkInTime)} – ${trimClock(record.checkOutTime)}',
         status: record.status,
       );
     }
@@ -644,11 +709,13 @@ class _HeroCard extends StatelessWidget {
         label: 'Checked in at',
         value: trimClock(record.checkInTime),
         status: record.status,
-        action: kIsWeb ? null : _OutlineInkButton(
-          label: s._starting ? 'Preparing…' : 'Check out',
-          loading: s._starting,
-          onPressed: canUseGeo && !s._starting ? s._checkOut : null,
-        ),
+        action: kIsWeb
+            ? null
+            : _OutlineInkButton(
+                label: s._starting ? 'Preparing…' : 'Check out',
+                loading: s._starting,
+                onPressed: canUseGeo && !s._starting ? s._checkOut : null,
+              ),
       );
     }
 
@@ -669,7 +736,12 @@ class _HeroCard extends StatelessWidget {
   Widget _geoProblem() {
     final s = state;
     return Container(
-      padding: const EdgeInsets.fromLTRB(MamsSpace.lg, MamsSpace.sm, MamsSpace.sm, MamsSpace.sm),
+      padding: const EdgeInsets.fromLTRB(
+        MamsSpace.lg,
+        MamsSpace.sm,
+        MamsSpace.sm,
+        MamsSpace.sm,
+      ),
       decoration: BoxDecoration(
         color: MamsColors.sidebarRaised.withValues(alpha: 0.7),
         borderRadius: BorderRadius.circular(MamsRadius.control),
@@ -691,13 +763,17 @@ class _HeroCard extends StatelessWidget {
           if (s._locationBlocked)
             TextButton(
               onPressed: s._openLocationSettings,
-              style: TextButton.styleFrom(foregroundColor: MamsColors.sidebarGold),
+              style: TextButton.styleFrom(
+                foregroundColor: MamsColors.sidebarGold,
+              ),
               child: const Text('Settings'),
             )
           else
             TextButton(
               onPressed: s._refreshGeofence,
-              style: TextButton.styleFrom(foregroundColor: MamsColors.sidebarGold),
+              style: TextButton.styleFrom(
+                foregroundColor: MamsColors.sidebarGold,
+              ),
               child: const Text('Retry'),
             ),
         ],
@@ -723,7 +799,11 @@ class _PhoneOnlyNote extends StatelessWidget {
       ),
       child: Row(
         children: [
-          const Icon(LucideIcons.smartphone, size: 20, color: MamsColors.sidebarGold),
+          const Icon(
+            LucideIcons.smartphone,
+            size: 20,
+            color: MamsColors.sidebarGold,
+          ),
           const SizedBox(width: MamsSpace.md),
           Expanded(
             child: Text(
@@ -759,7 +839,10 @@ class _InfoText extends StatelessWidget {
       children: [
         Icon(icon, size: 16, color: color),
         const SizedBox(width: 6),
-        Text(text, style: MamsText.body(weight: FontWeight.w400, color: color)),
+        Text(
+          text,
+          style: MamsText.body(weight: FontWeight.w400, color: color),
+        ),
       ],
     );
   }
@@ -767,7 +850,12 @@ class _InfoText extends StatelessWidget {
 
 /// "Checked in at 8:24 AM [Late]  [Check out]" box inside the hero card.
 class _CheckedBox extends StatelessWidget {
-  const _CheckedBox({required this.label, required this.value, required this.status, this.action});
+  const _CheckedBox({
+    required this.label,
+    required this.value,
+    required this.status,
+    this.action,
+  });
 
   final String label;
   final String value;
@@ -807,7 +895,13 @@ class _CheckedBox extends StatelessWidget {
                       color: MamsColors.sidebarText.withValues(alpha: 0.7),
                     ),
                   ),
-                  Text(value, style: MamsText.display(size: 24, color: MamsColors.sidebarStrong)),
+                  Text(
+                    value,
+                    style: MamsText.display(
+                      size: 24,
+                      color: MamsColors.sidebarStrong,
+                    ),
+                  ),
                 ],
               ),
               StatusPill.fromText(status, onDark: true),
@@ -822,7 +916,11 @@ class _CheckedBox extends StatelessWidget {
 
 /// Outlined button on the dark hero card ("Check out").
 class _OutlineInkButton extends StatelessWidget {
-  const _OutlineInkButton({required this.label, required this.onPressed, this.loading = false});
+  const _OutlineInkButton({
+    required this.label,
+    required this.onPressed,
+    this.loading = false,
+  });
 
   final String label;
   final VoidCallback? onPressed;
@@ -832,22 +930,32 @@ class _OutlineInkButton extends StatelessWidget {
   Widget build(BuildContext context) {
     return OutlinedButton(
       onPressed: onPressed,
-      style: OutlinedButton.styleFrom(
-        foregroundColor: MamsColors.sidebarText,
-        disabledForegroundColor: MamsColors.sidebarText.withValues(alpha: 0.4),
-        side: const BorderSide(color: MamsColors.sidebarBorder),
-        minimumSize: const Size(0, 40),
-        padding: const EdgeInsets.symmetric(horizontal: MamsSpace.lg),
-        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(MamsRadius.control)),
-        textStyle: MamsText.body(weight: FontWeight.w600),
-      ).copyWith(
-        overlayColor: WidgetStatePropertyAll(MamsColors.sidebar.withValues(alpha: 0.6)),
-      ),
+      style:
+          OutlinedButton.styleFrom(
+            foregroundColor: MamsColors.sidebarText,
+            disabledForegroundColor: MamsColors.sidebarText.withValues(
+              alpha: 0.4,
+            ),
+            side: const BorderSide(color: MamsColors.sidebarBorder),
+            minimumSize: const Size(0, 40),
+            padding: const EdgeInsets.symmetric(horizontal: MamsSpace.lg),
+            shape: RoundedRectangleBorder(
+              borderRadius: BorderRadius.circular(MamsRadius.control),
+            ),
+            textStyle: MamsText.body(weight: FontWeight.w600),
+          ).copyWith(
+            overlayColor: WidgetStatePropertyAll(
+              MamsColors.sidebar.withValues(alpha: 0.6),
+            ),
+          ),
       child: loading
           ? const SizedBox(
               width: 16,
               height: 16,
-              child: CircularProgressIndicator(strokeWidth: 2, color: MamsColors.sidebarGold),
+              child: CircularProgressIndicator(
+                strokeWidth: 2,
+                color: MamsColors.sidebarGold,
+              ),
             )
           : Text(label),
     );

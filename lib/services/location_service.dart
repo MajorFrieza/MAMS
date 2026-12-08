@@ -126,7 +126,13 @@ class LocationService {
           timeLimit: const Duration(seconds: 10),
         );
       } catch (e) {
-        position = await Geolocator.getLastKnownPosition();
+        // No fresh fix in time (common indoors). Use the last known position
+        // only if it is recent; an old one could be from somewhere else.
+        final last = await Geolocator.getLastKnownPosition();
+        if (last != null &&
+            DateTime.now().difference(last.timestamp) < const Duration(minutes: 2)) {
+          position = last;
+        }
       }
 
       return position;
