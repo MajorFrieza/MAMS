@@ -42,9 +42,9 @@ The app is built with Flutter and runs on Android and in the browser from one co
 
 Taken from the live demo, using the demo accounts.
 
-**Sign in.** The brand panel beside the form, with one-tap demo accounts.
+**Sign in.** One card in the centre of the screen, with one-tap demo accounts.
 
-![Sign in page with a dark brand panel beside the form and a Try the demo box](docs/screenshots/login.png)
+![Sign in card centred on a dark background with a faint MAMS logo, and a Try the demo box](docs/screenshots/login.png)
 
 **Clock in.** The live clock, today's hours and check-in status, with this month's numbers and recent attendance.
 
