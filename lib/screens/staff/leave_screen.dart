@@ -6,6 +6,7 @@ import 'package:file_picker/file_picker.dart';
 import 'package:lucide_icons_flutter/lucide_icons.dart';
 
 import '../../services/leave_attachments.dart';
+import '../../services/session.dart';
 import '../../utils/formatters.dart';
 import '../../widgets/attachment_viewer.dart';
 import '../../widgets/attendance_row.dart' show EmptyState, DividedColumn;
@@ -149,6 +150,7 @@ class _LeaveScreenState extends State<LeaveScreen> {
         'approvedDate': null,
         'createdAt': DateTime.now().toIso8601String(),
         'updatedAt': null,
+        ...Session.demoField,
       });
       await batch.commit();
 

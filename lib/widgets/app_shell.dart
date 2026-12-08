@@ -24,7 +24,7 @@ class ShellDestination {
   final Widget child;
 }
 
-/// The KSoft logo. Its black strokes vanish on dark backgrounds, so pass
+/// The MAMS logo. Its black strokes vanish on dark backgrounds, so pass
 /// `onDark: true` there to put it on a light badge.
 class MamsLogo extends StatelessWidget {
   const MamsLogo({super.key, this.size = 36, this.onDark = false});
@@ -397,8 +397,12 @@ class _SidebarItem extends StatelessWidget {
       color: selected ? MamsColors.sidebarGold : Colors.transparent,
       borderRadius: BorderRadius.circular(MamsRadius.control),
       child: InkWell(
+        // A new InkWell when selection changes, so the dark hover highlight
+        // from before the click doesn't stay painted over the gold.
+        key: ValueKey(selected),
         borderRadius: BorderRadius.circular(MamsRadius.control),
-        hoverColor: MamsColors.sidebarRaised,
+        // Only a faint tint on the selected (gold) item; a dark fill would hide its label.
+        hoverColor: selected ? MamsColors.onGold.withValues(alpha: 0.08) : MamsColors.sidebarRaised,
         onTap: onTap,
         child: Padding(
           padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 11),

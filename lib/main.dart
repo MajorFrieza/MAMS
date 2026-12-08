@@ -8,6 +8,7 @@ import 'theme/mams_theme.dart';
 import 'screens/login_screen.dart';
 import 'screens/staff/staff_home_screen.dart';
 import 'screens/admin/admin_home_screen.dart';
+import 'services/session.dart';
 
 Future<void> main() async {
   WidgetsFlutterBinding.ensureInitialized();
@@ -35,8 +36,8 @@ class MAMSApp extends StatelessWidget {
       initialRoute: '/',
       routes: {
         '/': (context) => const LoginScreen(),
-        '/staffHome': (context) => const StaffHomeScreen(),
-        '/adminHome': (context) => const AdminHomeScreen(),
+        '/staffHome': (context) => const RoleGate(role: 'staff', child: StaffHomeScreen()),
+        '/adminHome': (context) => const RoleGate(role: 'admin', child: AdminHomeScreen()),
       },
     );
   }

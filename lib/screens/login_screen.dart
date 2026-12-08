@@ -3,6 +3,9 @@ import 'package:firebase_auth/firebase_auth.dart';
 import 'package:cloud_firestore/cloud_firestore.dart';
 import 'package:lucide_icons_flutter/lucide_icons.dart';
 
+import '../config/app_config.dart';
+import '../services/demo_data.dart';
+import '../services/session.dart';
 import '../widgets/app_shell.dart' show MamsLogo;
 import '../widgets/ui/ui.dart';
 
@@ -47,6 +50,19 @@ class _LoginScreenState extends State<LoginScreen> {
     final snap = await _firestore.collection('loginIds').doc(id).get();
     final email = snap.data()?['email'];
     return (email is String && email.trim().isNotEmpty) ? email.trim() : null;
+  }
+
+  /// The public demo accounts. They only reach demo data (see firestore.rules).
+  static const demoPassword = 'MamsDemo2026';
+
+  void _signInDemo({required bool admin}) {
+    if (_isLoading) return;
+    setState(() {
+      role = admin ? 'Admin' : 'Staff';
+      _idController.text = admin ? 'demo-admin' : 'demo-staff';
+      _passwordController.text = demoPassword;
+    });
+    _login();
   }
 
   Future<void> _login() async {
@@ -96,6 +112,10 @@ class _LoginScreenState extends State<LoginScreen> {
         return;
       }
       final resolvedRole = storedRole.trim();
+      Session.role = resolvedRole.toLowerCase();
+      Session.isDemo = userDoc.data()?['demo'] == true;
+      // Demo accounts fill in today's sample data before the console opens.
+      await DemoData.prepare().timeout(const Duration(seconds: 8), onTimeout: () {});
 
       if (!mounted) return;
       if (resolvedRole.toLowerCase() == 'admin') {
@@ -199,8 +219,8 @@ class _LoginScreenState extends State<LoginScreen> {
         const SizedBox(height: MamsSpace.xs),
         Text(
           isStaff
-              ? 'Sign in with your KSoft staff ID.'
-              : 'Sign in with your KSoft admin ID.',
+              ? 'Sign in with your staff ID.'
+              : 'Sign in with your admin ID.',
           style: MamsText.body(weight: FontWeight.w400, color: MamsColors.mutedText),
         ),
         const SizedBox(height: MamsSpace.xxl),
@@ -254,13 +274,76 @@ class _LoginScreenState extends State<LoginScreen> {
           expand: true,
           onPressed: _login,
         ),
-        const SizedBox(height: MamsSpace.xxxl),
+        const SizedBox(height: MamsSpace.xxl),
+        _DemoBox(
+          enabled: !_isLoading,
+          onStaff: () => _signInDemo(admin: false),
+          onAdmin: () => _signInDemo(admin: true),
+        ),
+        const SizedBox(height: MamsSpace.xxl),
         Text(
-          '© ${DateTime.now().year} KSoft · Mutiara Attendance Management System',
+          '© ${DateTime.now().year} ${AppConfig.appName} · ${AppConfig.appFullName}',
           textAlign: TextAlign.center,
           style: MamsText.body(size: 12, weight: FontWeight.w400, color: MamsColors.mutedText),
         ),
       ],
+    );
+  }
+}
+
+/// One-tap sign-in to the public demo, with sample staff and records.
+class _DemoBox extends StatelessWidget {
+  const _DemoBox({required this.enabled, required this.onStaff, required this.onAdmin});
+
+  final bool enabled;
+  final VoidCallback onStaff;
+  final VoidCallback onAdmin;
+
+  @override
+  Widget build(BuildContext context) {
+    return Container(
+      padding: const EdgeInsets.all(MamsSpace.lg),
+      decoration: BoxDecoration(
+        color: MamsColors.muted,
+        borderRadius: BorderRadius.circular(MamsRadius.card),
+      ),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Row(
+            children: [
+              const Icon(LucideIcons.sparkles, size: 16, color: MamsColors.gold),
+              const SizedBox(width: MamsSpace.sm),
+              Text('Try the demo', style: MamsText.body(weight: FontWeight.w700)),
+            ],
+          ),
+          const SizedBox(height: MamsSpace.xs),
+          Text(
+            'Explore with sample staff and records. No sign-up needed.',
+            style: MamsText.body(size: 13, weight: FontWeight.w400, color: MamsColors.mutedText),
+          ),
+          const SizedBox(height: MamsSpace.md),
+          Row(
+            children: [
+              Expanded(
+                child: OutlinedButton.icon(
+                  onPressed: enabled ? onStaff : null,
+                  icon: const Icon(LucideIcons.userRound, size: 16),
+                  label: const Text('Demo staff'),
+                ),
+              ),
+              const SizedBox(width: MamsSpace.sm),
+              Expanded(
+                child: OutlinedButton.icon(
+                  onPressed: enabled ? onAdmin : null,
+                  icon: const Icon(LucideIcons.shieldCheck, size: 16),
+                  label: const Text('Demo admin'),
+                ),
+              ),
+            ],
+          ),
+        ],
+      ),
     );
   }
 }
@@ -286,7 +369,7 @@ class _BrandPanel extends StatelessWidget {
             ],
           ),
           const Spacer(),
-          Text('KSOFT ATTENDANCE', style: MamsText.overline()),
+          Text('STAFF ATTENDANCE', style: MamsText.overline()),
           const SizedBox(height: MamsSpace.lg),
           Text.rich(
             TextSpan(

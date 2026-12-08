@@ -11,6 +11,11 @@ rules_version = '2';
 //
 // Staff can read and write only their own data. Admins can read and write
 // everything. Nobody can make themselves an admin.
+//
+// Public demo: profiles with demo == true belong to the demo shown on the
+// sign-in screen. A demo admin is NOT an admin: it can only see and change
+// demo profiles and their records, and can't create, remove or reset accounts.
+// Real staff can't mark their data as demo, and demo staff can't unmark it.
 
 service cloud.firestore {
   match /databases/{database}/documents {
@@ -32,10 +37,39 @@ service cloud.firestore {
         && exists(/databases/$(database)/documents/users/$(uid));
     }
 
+    function me() {
+      return get(/databases/$(database)/documents/users/$(request.auth.uid)).data;
+    }
+
+    // A real admin. The public demo admin is excluded.
     function isAdmin() {
       return signedIn()
         && exists(/databases/$(database)/documents/users/$(request.auth.uid))
-        && get(/databases/$(database)/documents/users/$(request.auth.uid)).data.role == 'admin';
+        && me().role == 'admin'
+        && me().get('demo', false) != true;
+    }
+
+    function isDemoAdmin() {
+      return signedIn()
+        && exists(/databases/$(database)/documents/users/$(request.auth.uid))
+        && me().role == 'admin'
+        && me().get('demo', false) == true;
+    }
+
+    // The profile users/{uid} belongs to the public demo.
+    function isDemoUser(uid) {
+      return get(/databases/$(database)/documents/users/$(uid)).data.get('demo', false) == true;
+    }
+
+    // A demo admin working on a demo profile's data.
+    function demoAdminOn(uid) {
+      return isDemoAdmin() && isDemoUser(uid);
+    }
+
+    // A new record carries demo == true exactly when its owner is a demo
+    // profile, so the demo admin's queries find demo records and nothing else.
+    function demoFlagMatches(uid) {
+      return request.resource.data.get('demo', false) == isDemoUser(uid);
     }
 
     // True if this write leaves the given fields exactly as they were.
@@ -53,39 +87,56 @@ service cloud.firestore {
     }
 
     match /users/{uid} {
-      allow read: if isOwner(uid) || isAdmin();
+      allow read: if isOwner(uid) || isAdmin()
+        || (isDemoAdmin() && resource.data.demo == true);
 
       // Admins create staff accounts. Staff never create or delete their own doc.
       allow create, delete: if isAdmin();
 
       // Staff may update their own doc, but not their role, IDs, email,
-      // status or leave balances. Only an admin changes those.
+      // status, leave balances or demo flag. Only an admin changes those.
+      // The demo admin may edit demo staff's name, department and balances.
       allow update: if isAdmin() || (
         isOwner(uid)
-        && unchanged(['role', 'staffId', 'adminId', 'adminID', 'email', 'status', 'leaveBalances'])
+        && unchanged(['role', 'staffId', 'adminId', 'adminID', 'email', 'status', 'leaveBalances', 'demo'])
+      ) || (
+        isDemoAdmin()
+        && resource.data.get('demo', false) == true
+        && resource.data.role == 'staff'
+        && unchanged(['role', 'staffId', 'email', 'status', 'demo'])
       );
 
       // Staff record their own check-ins; only an admin can delete a record.
       // Only an admin can mark a record as entered by hand (manual, markedBy).
       match /attendance/{recordId} {
-        allow read: if isOwner(uid) || isAdmin();
+        allow read: if isOwner(uid) || isAdmin() || demoAdminOn(uid);
         allow create: if isAdmin() || (
           isMember(uid)
           && !request.resource.data.keys().hasAny(['manual', 'markedBy', 'markedByName'])
+          && demoFlagMatches(uid)
+        ) || (
+          demoAdminOn(uid) && request.resource.data.demo == true
         );
         allow update: if isAdmin() || (
-          isMember(uid) && unchanged(['manual', 'markedBy', 'markedByName'])
+          isMember(uid) && unchanged(['manual', 'markedBy', 'markedByName', 'demo'])
+        ) || (
+          demoAdminOn(uid) && request.resource.data.demo == true
         );
-        allow delete: if isAdmin();
+        allow delete: if isAdmin() || demoAdminOn(uid);
       }
 
       match /leaveRequests/{requestId} {
-        allow read: if isOwner(uid) || isAdmin();
+        allow read: if isOwner(uid) || isAdmin() || demoAdminOn(uid);
         allow delete: if isAdmin();
 
-        // Staff submit requests as Pending.
+        // Staff submit requests as Pending. The demo admin adds sample
+        // requests to keep the demo's approvals list from running dry.
         allow create: if isAdmin() || (
-          isMember(uid) && request.resource.data.status == 'Pending'
+          isMember(uid) && request.resource.data.status == 'Pending' && demoFlagMatches(uid)
+        ) || (
+          demoAdminOn(uid)
+          && request.resource.data.status == 'Pending'
+          && request.resource.data.demo == true
         );
 
         // After submitting, staff can only mark a decision as read. They
@@ -93,12 +144,14 @@ service cloud.firestore {
         allow update: if isAdmin() || (
           isMember(uid)
           && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['isRead'])
+        ) || (
+          demoAdminOn(uid) && unchanged(['demo', 'staffId'])
         );
 
         // Attachment files (stored as bytes; the project has no Cloud Storage).
         // Staff add them when submitting; they can't be edited afterwards.
         match /attachments/{attachmentId} {
-          allow read: if isOwner(uid) || isAdmin();
+          allow read: if isOwner(uid) || isAdmin() || demoAdminOn(uid);
           allow create: if isMember(uid)
             && request.resource.data.data is bytes
             && request.resource.data.data.size() <= 950000
@@ -109,13 +162,14 @@ service cloud.firestore {
     }
 
     // Admin approvals screen lists every staff member's leave requests.
+    // The demo admin's queries must ask for demo records only.
     match /{path=**}/leaveRequests/{requestId} {
-      allow read: if isAdmin();
+      allow read: if isAdmin() || (isDemoAdmin() && resource.data.demo == true);
     }
 
     // Admin overview reads this week's attendance across all staff.
     match /{path=**}/attendance/{recordId} {
-      allow read: if isAdmin();
+      allow read: if isAdmin() || (isDemoAdmin() && resource.data.demo == true);
     }
   }
 }

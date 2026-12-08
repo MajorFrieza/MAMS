@@ -6,6 +6,7 @@ import 'package:flutter/material.dart';
 import 'package:lucide_icons_flutter/lucide_icons.dart';
 
 import '../../services/leave_notifications.dart';
+import '../../services/session.dart';
 import '../../utils/formatters.dart';
 import '../../widgets/app_shell.dart';
 import 'clock_screen.dart';
@@ -68,6 +69,7 @@ class _StaffHomeScreenState extends State<StaffHomeScreen> {
 
   Future<void> _signOut() async {
     await FirebaseAuth.instance.signOut();
+    Session.clear();
     if (!mounted) return;
     Navigator.of(context).pushNamedAndRemoveUntil('/', (_) => false);
   }
@@ -84,7 +86,7 @@ class _StaffHomeScreenState extends State<StaffHomeScreen> {
     return AppShell(
       portalLabel: 'Staff portal',
       userName: _name.isEmpty ? 'Staff' : _name,
-      userSubtitle: 'Staff',
+      userSubtitle: Session.isDemo ? 'Staff · Demo' : 'Staff',
       onSignOut: _signOut,
       onNotifications: _openNotifications,
       hasUnreadNotifications: _hasUnread,

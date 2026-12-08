@@ -4,6 +4,7 @@ import 'package:cloud_firestore/cloud_firestore.dart';
 import 'package:flutter/foundation.dart';
 
 import '../utils/formatters.dart';
+import 'session.dart';
 
 /// A staff member's profile (users/{uid} with role "staff").
 class StaffMember {
@@ -15,6 +16,7 @@ class StaffMember {
     required this.department,
     required this.annual,
     required this.compassionate,
+    this.demo = false,
   });
 
   factory StaffMember.fromDoc(DocumentSnapshot<Map<String, dynamic>> doc) {
@@ -29,6 +31,7 @@ class StaffMember {
       department: (d['department'] ?? '').toString(),
       annual: bal('Annual'),
       compassionate: bal('Compassionate'),
+      demo: d['demo'] == true,
     );
   }
 
@@ -39,6 +42,9 @@ class StaffMember {
   final String department;
   final int annual;
   final int compassionate;
+
+  /// Part of the public demo (see Session.isDemo).
+  final bool demo;
 
   int balanceFor(String key) => key == 'Compassionate' ? compassionate : annual;
 }
@@ -168,12 +174,10 @@ class _Dates {
 class AdminData extends ChangeNotifier {
   AdminData() {
     final db = FirebaseFirestore.instance;
-    _subs.add(db
-        .collection('users')
-        .where('role', isEqualTo: 'staff')
+    _subs.add(_demoOnly(db.collection('users').where('role', isEqualTo: 'staff'))
         .snapshots()
         .listen((snap) {
-      staff = snap.docs.map(StaffMember.fromDoc).toList()
+      staff = snap.docs.where(_mine).map(StaffMember.fromDoc).toList()
         ..sort((a, b) => a.name.toLowerCase().compareTo(b.name.toLowerCase()));
       staffLoaded = true;
       staffError = null;
@@ -184,8 +188,8 @@ class AdminData extends ChangeNotifier {
       notifyListeners();
     }));
 
-    _subs.add(db.collectionGroup('leaveRequests').snapshots().listen((snap) {
-      leaves = snap.docs.map(LeaveItem.fromDoc).toList()
+    _subs.add(_demoOnly(db.collectionGroup('leaveRequests')).snapshots().listen((snap) {
+      leaves = snap.docs.where(_mine).map(LeaveItem.fromDoc).toList()
         ..sort((a, b) => (b.applied ?? DateTime(0)).compareTo(a.applied ?? DateTime(0)));
       leavesLoaded = true;
       leavesError = null;
@@ -200,6 +204,14 @@ class AdminData extends ChangeNotifier {
   }
 
   final List<StreamSubscription> _subs = [];
+
+  /// The demo admin may only query demo records (the rules require it).
+  static Query<Map<String, dynamic>> _demoOnly(Query<Map<String, dynamic>> q) =>
+      Session.isDemo ? q.where('demo', isEqualTo: true) : q;
+
+  /// A real admin's console leaves out the public demo's records.
+  static bool _mine(QueryDocumentSnapshot<Map<String, dynamic>> doc) =>
+      Session.isDemo || doc.data()['demo'] != true;
 
   /// The signed-in admin's name, saved on records they mark by hand.
   String adminName = 'Admin';
@@ -230,14 +242,13 @@ class AdminData extends ChangeNotifier {
     weekStart = _mondayOf(DateTime.now());
     // Records store the day as local midnight converted to UTC, so this
     // range lines up with what the staff app writes.
-    _weekSub = FirebaseFirestore.instance
-        .collectionGroup('attendance')
+    _weekSub = _demoOnly(FirebaseFirestore.instance.collectionGroup('attendance'))
         .where('date', isGreaterThanOrEqualTo: Timestamp.fromDate(weekStart.toUtc()))
         .snapshots()
         .listen((snap) {
       week = [
         for (final doc in snap.docs)
-          if (doc.data()['date'] is Timestamp)
+          if (doc.data()['date'] is Timestamp && _mine(doc))
             AttendanceEntry(
               uid: doc.reference.parent.parent?.id ?? '',
               day: _Dates.dateOnly((doc.data()['date'] as Timestamp).toDate().toLocal()),
@@ -393,6 +404,7 @@ class AdminData extends ChangeNotifier {
       if (existing == null) {
         await _attendanceOf(staff.uid).add({
           ...fields,
+          if (staff.demo) 'demo': true,
           'date': Timestamp.fromDate(_Dates.dateOnly(day)),
           'locationAddress': 'Marked by admin',
           'createdAt': FieldValue.serverTimestamp(),

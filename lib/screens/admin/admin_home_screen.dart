@@ -4,6 +4,7 @@ import 'package:flutter/material.dart';
 import 'package:lucide_icons_flutter/lucide_icons.dart';
 
 import '../../services/admin_data.dart';
+import '../../services/session.dart';
 import '../../utils/formatters.dart';
 import '../../widgets/app_shell.dart';
 import 'approvals_tab.dart';
@@ -48,6 +49,7 @@ class _AdminHomeScreenState extends State<AdminHomeScreen> {
 
   Future<void> _signOut() async {
     await FirebaseAuth.instance.signOut();
+    Session.clear();
     if (!mounted) return;
     Navigator.of(context).pushNamedAndRemoveUntil('/', (_) => false);
   }
@@ -68,7 +70,7 @@ class _AdminHomeScreenState extends State<AdminHomeScreen> {
         return AppShell(
           portalLabel: 'Admin console',
           userName: _name.isEmpty ? 'Admin' : _name,
-          userSubtitle: 'Admin',
+          userSubtitle: Session.isDemo ? 'Admin · Demo' : 'Admin',
           onSignOut: _signOut,
           hasUnreadNotifications: pending > 0,
           bellOpensTab: 1,

@@ -3,6 +3,7 @@ import 'package:flutter/services.dart';
 import 'package:lucide_icons_flutter/lucide_icons.dart';
 
 import '../../services/admin_data.dart';
+import '../../services/session.dart';
 import '../../services/staff_admin.dart';
 import '../../widgets/attendance_row.dart' show EmptyState, DividedColumn;
 import '../../widgets/ui/ui.dart';
@@ -32,7 +33,15 @@ class _StaffTabState extends State<StaffTab> {
   void _toast(String message) =>
       ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(message)));
 
+  /// The public demo can't create, reset or remove accounts.
+  bool _blockedInDemo(String what) {
+    if (!Session.isDemo) return false;
+    _toast('$what is turned off in the demo.');
+    return true;
+  }
+
   Future<void> _add() async {
+    if (_blockedInDemo('Adding staff')) return;
     final message = await showDialog<String>(
       context: context,
       builder: (_) => const _CreateStaffDialog(),
@@ -49,6 +58,7 @@ class _StaffTabState extends State<StaffTab> {
   }
 
   Future<void> _reset(StaffMember s) async {
+    if (_blockedInDemo('Password reset')) return;
     final ok = await showDialog<bool>(
       context: context,
       builder: (ctx) => AlertDialog(
@@ -68,6 +78,7 @@ class _StaffTabState extends State<StaffTab> {
   }
 
   Future<void> _remove(StaffMember s) async {
+    if (_blockedInDemo('Removing staff')) return;
     final ok = await showDialog<bool>(
       context: context,
       builder: (ctx) => AlertDialog(

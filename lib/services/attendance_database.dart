@@ -1,6 +1,7 @@
 import 'package:cloud_firestore/cloud_firestore.dart';
 import 'package:firebase_auth/firebase_auth.dart';
 import '../models/attendance_record.dart';
+import 'session.dart';
 
 class AttendanceDatabase {
   final FirebaseFirestore _firestore = FirebaseFirestore.instance;
@@ -19,7 +20,7 @@ class AttendanceDatabase {
         .withConverter<AttendanceRecord>(
           fromFirestore: (snapshot, _) =>
               AttendanceRecord.fromSnapshot(snapshot),
-          toFirestore: (record, _) => record.toMap(),
+          toFirestore: (record, _) => {...record.toMap(), ...Session.demoField},
         );
   }
 

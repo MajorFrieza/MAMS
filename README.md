@@ -1,16 +1,168 @@
-# mams
+# MAMS: Mutiara Attendance Management System
 
-A new Flutter project.
+[![Deploy web demo](https://github.com/MajorFrieza/MAMS/actions/workflows/deploy-web.yml/badge.svg)](https://github.com/MajorFrieza/MAMS/actions/workflows/deploy-web.yml)
 
-## Getting Started
+**Live demo:** <https://majorfrieza.github.io/MAMS/>. On the sign-in screen, tap **Demo staff** or **Demo admin** to explore with sample staff and records. No sign-up is needed.
 
-This project is a starting point for a Flutter application.
+![A tour of the app: signing in, the staff Clock in screen, leave, profile, the admin overview, leave approvals, marking attendance by hand, and the staff list](docs/demo.gif)
 
-A few resources to get you started if this is your first Flutter project:
+Staff check in and out on their phone with a face scan, and only within range of the office. Check-ins after the start time are marked Late automatically. Staff apply for leave with an optional medical certificate. Admins see the day's attendance live, approve leave, correct attendance by hand, and manage staff accounts.
 
-- [Lab: Write your first Flutter app](https://docs.flutter.dev/get-started/codelab)
-- [Cookbook: Useful Flutter samples](https://docs.flutter.dev/cookbook)
+The app is built with Flutter and runs on Android and in the browser from one codebase. Accounts and data use Firebase Authentication and Cloud Firestore.
 
-For help getting started with Flutter development, view the
-[online documentation](https://docs.flutter.dev/), which offers tutorials,
-samples, guidance on mobile development, and a full API reference.
+## Features
+
+### For staff
+
+- Sign in with a Staff ID and password. The role comes from the profile an admin created, never from the sign-in screen.
+- Check in and out with a face scan. The camera opens in a popup and confirms by itself once it sees a face.
+- Check-in only works within 150 m of the office, using the phone's GPS. The check allows for the phone's reported GPS accuracy, up to 50 m.
+- Check-ins after 8:30 AM (Malaysian time) are marked Late. Hours are Monday to Friday 8:30 AM – 5:30 PM, Saturday 8:30 AM – 12:30 PM, and closed on Sunday.
+- See this month's days present and late check-ins, the last week's notifications, and recent attendance, with the full history one tap away.
+- Apply for Annual or Compassionate leave, with an optional PDF or photo such as a medical certificate. Photos are shrunk on the phone before upload.
+- Follow each request from Pending to Approved or Rejected, with balances that show days left and days used this year.
+- Get notified in the app when a request is decided or a check-in was late.
+- View the staff profile and the office's working hours.
+
+### For admins
+
+- Watch today's attendance live: who is present, late, on leave or absent, with a chart for the week.
+- Approve or reject leave. Approving takes the days off the staff member's balance in the same step, and only if the request is still pending and the balance covers it.
+- Open any attachment, including PDFs, in the app.
+- Mark or correct a staff member's attendance by hand (for a broken phone or camera), for today or up to 90 days back. Records entered by hand are flagged with who marked them.
+- Add staff accounts, edit names, departments and leave balances, send password reset emails, and remove staff with all their records.
+
+### Across the app
+
+- One layout for phones, tablets and desktop browsers: a floating tab bar on phones, and a sidebar with two-column pages on wider screens.
+- In the browser, the Clock in page shows everything except the check-in button. Checking in needs the phone's camera and GPS, so the page asks staff to use the app on their phone.
+- A public demo with its own sample staff, kept apart from real staff by the database rules.
+
+## Screenshots
+
+Taken from the live demo, using the demo accounts.
+
+**Sign in.** The brand panel beside the form, with one-tap demo accounts.
+
+![Sign in page with a dark brand panel beside the form and a Try the demo box](docs/screenshots/login.png)
+
+**Clock in.** The live clock, today's hours and check-in status, with this month's numbers and recent attendance.
+
+![Staff Clock in page with a live clock, a Checked in at 8:09 AM card, monthly stats and recent attendance](docs/screenshots/staff-clock.png)
+
+**Leave.** Balances, a new application, and the status of past requests.
+
+![Staff leave page with Annual and Compassionate balances, an application form and a list of requests](docs/screenshots/staff-leave.png)
+
+**Profile.** The staff card and the office's working hours.
+
+![Staff profile card beside the working hours for each day](docs/screenshots/staff-profile.png)
+
+**Attendance overview.** Today's numbers, the week's chart, and the live list of check-ins.
+
+![Admin overview with staff, present, late and on-leave counts, a weekly bar chart and today's check-ins](docs/screenshots/admin-overview.png)
+
+**Leave approvals.** Each request with its dates, reason and what the balance will be after approval.
+
+![Admin leave approvals with two pending requests and Approve and Reject buttons](docs/screenshots/admin-approvals.png)
+
+**Mark attendance.** Tap anyone in Today's check-ins to record or correct their day by hand.
+
+![Mark attendance dialog with date, check-in and check-out times, status and a note](docs/screenshots/mark-attendance.png)
+
+**Staff accounts.** Every account with its ID, department, email and leave balances.
+
+![Admin staff list with names, IDs, departments, emails and balances](docs/screenshots/admin-staff.png)
+
+**On a phone.** Clock in, leave and profile for staff; overview and approvals for admins.
+
+![Five phone screenshots: Clock in, leave, profile, admin overview and leave approvals](docs/screenshots/phones.png)
+
+## Try the demo
+
+| Role  | Staff or Admin ID | Password       |
+| ----- | ----------------- | -------------- |
+| Staff | `demo-staff`      | `MamsDemo2026` |
+| Admin | `demo-admin`      | `MamsDemo2026` |
+
+To see the leave flow from both sides, open the demo in two browser windows (one normal, one private or incognito):
+
+1. Sign in as the demo staff member and apply for leave.
+2. Sign in as the demo admin in the other window and approve or reject it in **Approvals**.
+3. Back in the staff window, see the decision in the bell's notifications and the new balance.
+
+The demo accounts are shared, so other visitors may see your test requests. The demo admin only sees the six demo staff and can't add, reset or remove accounts. Face check-in needs the Android app; in the browser the demo shows the rest.
+
+## Technology stack
+
+- **App:** Flutter 3.35 and Dart, for Android and the web
+- **Accounts:** Firebase Authentication (email and password, signed in with a Staff ID)
+- **Data:** Cloud Firestore, with live listeners for attendance, leave and staff
+- **Face check-in:** camera and Google ML Kit face detection
+- **Location:** geolocator and geocoding
+- **Attachments:** file_picker, image (resizing) and printing (PDF viewer)
+- **Design:** Material 3 with Space Grotesk and Manrope, bundled with the app, and Lucide icons
+- **Hosting and CI:** GitHub Actions analyzes, tests and deploys the web version to GitHub Pages
+
+## Local setup
+
+### Requirements
+
+- The Flutter SDK (3.35 or later)
+- An Android device or emulator, or Chrome for the web version
+- Node.js and the Firebase CLI, only to deploy rules or reset the demo
+
+### Run the app
+
+Open a terminal in the project folder:
+
+```powershell
+flutter pub get
+flutter run              # on a connected Android device or emulator
+flutter run -d chrome    # in the browser
+```
+
+The app connects to the Firebase project `mams-3c84e`, so it uses the same accounts and data on every platform and needs an internet connection. Never commit service-account keys or other private credentials.
+
+### Test
+
+```powershell
+flutter analyze
+flutter test
+```
+
+GitHub Actions runs both on every push to `main` and only deploys when they pass (`.github/workflows/deploy-web.yml`).
+
+### Office location
+
+The office's name, coordinates and check-in radius are set in `lib/config/app_config.dart`, and office hours in `lib/services/working_hours.dart`. The most reliable way to get the coordinates is to stand in the office with the app running in debug mode and copy the `device:` values from the `Geofence check` line in the debug console.
+
+### Demo data
+
+`node tool/seed_demo.js` creates or resets the demo accounts, the sample staff and their leave history. It signs in with your Firebase CLI login (`firebase login`), so no key file is needed. It is safe to run again and never touches real staff.
+
+### Deploy the database rules
+
+The rules live in `firestore.rules` and the indexes in `firestore.indexes.json`. After changing them:
+
+```powershell
+firebase deploy --only firestore:rules,firestore:indexes --project mams-3c84e
+```
+
+## Technical decisions
+
+- **No server code:** The project runs on Firebase's free Spark plan, which does not allow Cloud Functions or Cloud Storage. All data access goes through Firestore security rules. Staff can only write their own attendance and leave, can't change their role, balances or ID, and can only mark a decided request as read. Only an admin approves leave, removes records, or marks attendance by hand.
+- **Approving leave is one transaction:** It re-reads the request and the balance, checks the request is still pending and the balance covers it, then updates both together. Two admins approving at once can't spend the same days twice.
+- **Staff ID sign-in without exposing the staff list:** `loginIds/{id}` maps an ID to its email. Anyone can read one ID (the sign-in screen needs it before the user is signed in), but nobody except an admin can list them.
+- **Attachments stored in Firestore:** Without Cloud Storage, each file is kept as bytes in its own document, at most about 900 KB. Photos are resized on the phone first, and the request and its file are written in one batch.
+- **A demo that is safe to make public:** Demo profiles and their records carry `demo: true`. The rules treat the demo admin as a different role: it can only query and change demo records, and can't create, reset or remove accounts. Real staff can't mark their data as demo, and demo staff can't unmark it.
+- **A demo that stays current without a server:** When a demo account signs in, the app fills in that month's missing attendance, keeps two leave requests waiting, and tops up used-up balances (`lib/services/demo_data.dart`). Records are generated from the staff member and the date, so every visitor sees the same history, and only the first visitor of the day writes.
+- **Malaysian time without a timezone library:** Office hours and lateness use `malaysiaNow()` (UTC+8). Loading full timezone data blocked the UI thread on start-up and froze the app on some phones.
+- **Safe web routing:** On the web, anyone can type a deep link or reload a page. Each console checks who is signed in and their role before showing anything, and sends everyone else back to sign-in.
+
+## Current scope and limits
+
+- Face check-in uses face *detection*: it confirms a live face is in front of the camera, but does not recognise whose face it is. The office geofence and the staff member's own sign-in are what tie a check-in to a person.
+- The office location and hours are set in code (`lib/config/app_config.dart`), not from the admin console. One deployment serves one office.
+- Notifications appear in the app; there are no push notifications.
+- Leave types are Annual and Compassionate, counted in calendar days.
