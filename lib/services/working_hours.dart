@@ -90,15 +90,26 @@ class WorkingHours {
   }
 
   /// Get formatted working hours for a day
+  /// e.g. "8:30 AM – 5:30 PM", or "Closed".
   static String getFormattedHours(int weekday) {
     final hours = getHoursForDay(weekday);
     if (hours == null) {
       return 'Closed';
     }
-    final start =
-        '${hours['startHour']!.toString().padLeft(2, '0')}:${hours['startMinute']!.toString().padLeft(2, '0')}';
-    final end =
-        '${hours['endHour']!.toString().padLeft(2, '0')}:${hours['endMinute']!.toString().padLeft(2, '0')}';
-    return '$start - $end';
+    String f(int h, int m) {
+      final h12 = h % 12 == 0 ? 12 : h % 12;
+      return '$h12:${m.toString().padLeft(2, '0')} ${h < 12 ? 'AM' : 'PM'}';
+    }
+
+    return '${f(hours['startHour']!, hours['startMinute']!)} – ${f(hours['endHour']!, hours['endMinute']!)}';
+  }
+
+  /// Working days (not closed) from the 1st of [day]'s month up to [day].
+  static int workingDaysSoFar(DateTime day) {
+    var count = 0;
+    for (var d = 1; d <= day.day; d++) {
+      if (getHoursForDay(DateTime(day.year, day.month, d).weekday) != null) count++;
+    }
+    return count;
   }
 }

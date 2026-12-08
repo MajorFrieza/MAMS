@@ -51,14 +51,25 @@ class MamsColors {
   );
 }
 
-/// Corner radii (spec section 3).
+/// Corner radii, matching the Lovable source (Tailwind radius 0.875rem):
+/// rounded-md 12, rounded-lg 14, rounded-xl 18, rounded-2xl 22, rounded-3xl 26.
 class MamsRadius {
   MamsRadius._();
 
-  static const double chip = 8;
-  static const double control = 12;
-  static const double card = 16;
-  static const double hero = 24;
+  /// Text inputs (rounded-md).
+  static const double input = 12;
+
+  /// Icon tiles and small chips (rounded-lg).
+  static const double chip = 14;
+
+  /// Buttons, nav items, inner boxes (rounded-xl).
+  static const double control = 18;
+
+  /// Cards and panels (rounded-2xl).
+  static const double card = 22;
+
+  /// Hero card, profile card, face scan card (rounded-3xl).
+  static const double hero = 26;
 }
 
 /// Spacing on a 4px grid, plus layout constants (spec sections 3 and 4).
@@ -166,7 +177,7 @@ ThemeData mamsTheme() {
 
   OutlineInputBorder inputBorder(Color color, [double width = 1]) =>
       OutlineInputBorder(
-        borderRadius: BorderRadius.circular(MamsRadius.control),
+        borderRadius: BorderRadius.circular(MamsRadius.input),
         borderSide: BorderSide(color: color, width: width),
       );
 

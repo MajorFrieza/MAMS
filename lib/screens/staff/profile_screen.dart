@@ -3,11 +3,9 @@ import 'package:firebase_auth/firebase_auth.dart';
 import 'package:flutter/material.dart';
 import 'package:lucide_icons_flutter/lucide_icons.dart';
 
-import '../../models/attendance_record.dart';
-import '../../services/attendance_database.dart';
 import '../../services/working_hours.dart';
 import '../../utils/formatters.dart';
-import '../../widgets/attendance_row.dart';
+import '../../widgets/attendance_row.dart' show EmptyState, DividedColumn;
 import '../../widgets/ui/ui.dart';
 
 class ProfileScreen extends StatefulWidget {
@@ -18,11 +16,6 @@ class ProfileScreen extends StatefulWidget {
 }
 
 class _ProfileScreenState extends State<ProfileScreen> {
-  final AttendanceDatabase _attendanceDb = AttendanceDatabase();
-  List<AttendanceRecord> _history = [];
-  bool _loadingHistory = true;
-  String? _historyError;
-
   bool _loadingProfile = true;
   String? _profileError;
 
@@ -31,6 +24,7 @@ class _ProfileScreenState extends State<ProfileScreen> {
   String role = '';
   String email = '';
   String department = '';
+  String position = '';
   String joinDate = '';
   String status = '';
 
@@ -38,7 +32,6 @@ class _ProfileScreenState extends State<ProfileScreen> {
   void initState() {
     super.initState();
     _loadProfile();
-    _loadHistory();
   }
 
   Future<void> _loadProfile() async {
@@ -71,6 +64,7 @@ class _ProfileScreenState extends State<ProfileScreen> {
         role = (data['role'] ?? 'staff').toString();
         email = (data['email'] ?? FirebaseAuth.instance.currentUser?.email ?? '').toString();
         department = (data['department'] ?? '').toString();
+        position = (data['position'] ?? data['jobTitle'] ?? '').toString();
         // Prefer explicit joinDate/createdAt fields, fall back to auth creation time
         final createdAtField = data['joinDate'] ?? data['createdAt'];
         if (createdAtField != null) {
@@ -100,27 +94,6 @@ class _ProfileScreenState extends State<ProfileScreen> {
     }
   }
 
-  Future<void> _loadHistory() async {
-    setState(() {
-      _loadingHistory = true;
-      _historyError = null;
-    });
-    try {
-      final records = await _attendanceDb.getAllAttendance();
-      if (!mounted) return;
-      setState(() {
-        _history = records;
-        _loadingHistory = false;
-      });
-    } catch (e) {
-      if (!mounted) return;
-      setState(() {
-        _loadingHistory = false;
-        _historyError = 'Could not load attendance history.';
-      });
-    }
-  }
-
   // ---------------------------------------------------------------------------
   // UI
   // ---------------------------------------------------------------------------
@@ -128,35 +101,29 @@ class _ProfileScreenState extends State<ProfileScreen> {
   @override
   Widget build(BuildContext context) {
     final pad = MamsSpace.pagePadding(context);
+    final desktop = MamsSpace.isDesktop(context);
     return RefreshIndicator(
       color: MamsColors.gold,
-      onRefresh: () => Future.wait([_loadProfile(), _loadHistory()]),
-      child: LayoutBuilder(
-        builder: (context, constraints) {
-          final wide = constraints.maxWidth >= 900;
-          return ListView(
-            padding: EdgeInsets.all(pad),
-            physics: const AlwaysScrollableScrollPhysics(),
-            children: [
-              if (wide)
-                Row(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                    Expanded(flex: 5, child: _profileCard()),
-                    const SizedBox(width: MamsSpace.xxl),
-                    Expanded(flex: 6, child: _hoursPanel()),
-                  ],
-                )
-              else ...[
-                _profileCard(),
-                const SizedBox(height: MamsSpace.lg),
-                _hoursPanel(),
+      onRefresh: _loadProfile,
+      child: ListView(
+        padding: EdgeInsets.all(pad),
+        physics: const AlwaysScrollableScrollPhysics(),
+        children: [
+          if (desktop)
+            Row(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Expanded(child: _profileCard()),
+                const SizedBox(width: MamsSpace.xxl),
+                Expanded(child: _hoursPanel()),
               ],
-              const SizedBox(height: MamsSpace.xxl),
-              _historyPanel(),
-            ],
-          );
-        },
+            )
+          else ...[
+            _profileCard(),
+            const SizedBox(height: MamsSpace.xxl),
+            _hoursPanel(),
+          ],
+        ],
       ),
     );
   }
@@ -176,182 +143,179 @@ class _ProfileScreenState extends State<ProfileScreen> {
       );
     }
 
-    final roleLabel = role.isEmpty ? 'Staff' : '${role[0].toUpperCase()}${role.substring(1)}';
-    return MamsPanel(
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.stretch,
-        children: [
-          Row(
-            children: [
-              AvatarInitials(name.isEmpty ? '?' : name, size: 64),
-              const SizedBox(width: MamsSpace.lg),
-              Expanded(
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                    Text(name.isEmpty ? 'Unnamed staff' : name, style: MamsText.display(size: 20)),
-                    const SizedBox(height: 4),
-                    Wrap(
-                      spacing: MamsSpace.sm,
-                      runSpacing: 4,
-                      crossAxisAlignment: WrapCrossAlignment.center,
-                      children: [
-                        Text(
-                          department.isEmpty ? roleLabel : '$roleLabel · $department',
-                          style: MamsText.body(weight: FontWeight.w400, color: MamsColors.mutedText),
-                        ),
-                        StatusPill(
-                          status.toLowerCase() == 'active' ? MamsStatus.present : MamsStatus.leave,
-                          label: status,
-                        ),
-                      ],
-                    ),
-                  ],
-                ),
-              ),
-            ],
-          ),
-          const SizedBox(height: MamsSpace.xl),
-          const Divider(height: 1, color: MamsColors.border),
-          const SizedBox(height: MamsSpace.sm),
-          _InfoRow(icon: LucideIcons.idCard, label: 'Staff ID', value: staffId),
-          _InfoRow(icon: LucideIcons.mail, label: 'Email', value: email),
-          if (department.isNotEmpty)
-            _InfoRow(icon: LucideIcons.building2, label: 'Department', value: department),
-          _InfoRow(icon: LucideIcons.calendar, label: 'Joined', value: joinDate),
-        ],
-      ),
+    final roleLabel = position.isNotEmpty
+        ? position
+        : (role.isEmpty ? 'Staff' : '${role[0].toUpperCase()}${role.substring(1)}');
+    return StaffProfileCard(
+      name: name,
+      subtitle: department.isEmpty ? roleLabel : '$roleLabel · $department',
+      staffId: staffId,
+      email: email,
+      department: department,
+      joined: joinDate,
     );
   }
 
   Widget _hoursPanel() {
-    final today = DateTime.now().weekday;
     return MamsPanel(
       title: 'Working hours',
-      trailing: Text(
-        'Late after start time',
-        style: MamsText.body(size: 12, weight: FontWeight.w400, color: MamsColors.mutedText),
-      ),
       child: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
-          for (var day = 1; day <= 7; day++)
-            _HoursRow(
-              day: weekdayName(day),
-              hours: WorkingHours.getFormattedHours(day),
-              isToday: day == today,
-            ),
-        ],
-      ),
-    );
-  }
-
-  Widget _historyPanel() {
-    Widget body;
-    if (_loadingHistory) {
-      body = const Padding(
-        padding: EdgeInsets.all(MamsSpace.lg),
-        child: Center(child: CircularProgressIndicator()),
-      );
-    } else if (_historyError != null) {
-      body = EmptyState(icon: LucideIcons.triangleAlert, title: _historyError!);
-    } else if (_history.isEmpty) {
-      body = const EmptyState(
-        icon: LucideIcons.history,
-        title: 'No records yet',
-        message: 'Your check-ins will appear here.',
-      );
-    } else {
-      body = DividedColumn(children: [for (final r in _history) AttendanceRow(r)]);
-    }
-    return MamsPanel(
-      title: 'Attendance history',
-      trailing: _history.isEmpty
-          ? null
-          : Text(
-              '${_history.length} record${_history.length == 1 ? '' : 's'}',
-              style: MamsText.body(size: 12, weight: FontWeight.w400, color: MamsColors.mutedText),
-            ),
-      child: body,
-    );
-  }
-}
-
-class _InfoRow extends StatelessWidget {
-  const _InfoRow({required this.icon, required this.label, required this.value});
-
-  final IconData icon;
-  final String label;
-  final String value;
-
-  @override
-  Widget build(BuildContext context) {
-    return Padding(
-      padding: const EdgeInsets.symmetric(vertical: MamsSpace.sm),
-      child: Row(
-        children: [
-          IconTile(icon),
-          const SizedBox(width: MamsSpace.md),
-          SizedBox(
-            width: 90,
-            child: Text(label, style: MamsText.body(size: 13, weight: FontWeight.w400, color: MamsColors.mutedText)),
-          ),
-          Expanded(
-            child: Text(
-              value.isEmpty ? '–' : value,
-              textAlign: TextAlign.right,
-              overflow: TextOverflow.ellipsis,
-              style: MamsText.body(weight: FontWeight.w600),
-            ),
-          ),
-        ],
-      ),
-    );
-  }
-}
-
-class _HoursRow extends StatelessWidget {
-  const _HoursRow({required this.day, required this.hours, required this.isToday});
-
-  final String day;
-  final String hours;
-  final bool isToday;
-
-  @override
-  Widget build(BuildContext context) {
-    final closed = hours == 'Closed';
-    return Container(
-      margin: const EdgeInsets.only(bottom: 4),
-      padding: const EdgeInsets.symmetric(horizontal: MamsSpace.md, vertical: 10),
-      decoration: BoxDecoration(
-        color: isToday ? MamsColors.accent : Colors.transparent,
-        borderRadius: BorderRadius.circular(MamsRadius.control),
-      ),
-      child: Row(
-        children: [
-          Expanded(
-            child: Row(
-              children: [
-                Text(
-                  day,
-                  style: MamsText.body(
-                    weight: isToday ? FontWeight.w700 : FontWeight.w500,
-                    color: isToday ? MamsColors.onAccent : MamsColors.foreground,
+          DividedColumn(
+            children: [
+              for (var day = 1; day <= 7; day++)
+                Padding(
+                  padding: const EdgeInsets.symmetric(vertical: MamsSpace.md),
+                  child: Row(
+                    children: [
+                      Expanded(
+                        child: Text(weekdayName(day), style: MamsText.body(weight: FontWeight.w500)),
+                      ),
+                      Text(
+                        WorkingHours.getFormattedHours(day),
+                        style: MamsText.body(
+                          weight: FontWeight.w400,
+                          color: WorkingHours.getHoursForDay(day) == null
+                              ? MamsColors.mutedText
+                              : MamsColors.foreground,
+                        ),
+                      ),
+                    ],
                   ),
                 ),
-                if (isToday) ...[
-                  const SizedBox(width: MamsSpace.sm),
-                  Text('TODAY', style: MamsText.overline(color: MamsColors.onAccent).copyWith(fontSize: 10)),
-                ],
-              ],
+            ],
+          ),
+          const SizedBox(height: MamsSpace.lg),
+          Container(
+            padding: const EdgeInsets.all(MamsSpace.md),
+            decoration: BoxDecoration(
+              color: MamsColors.accent,
+              borderRadius: BorderRadius.circular(MamsRadius.control),
+            ),
+            child: Text(
+              'Check-ins after the start time are marked Late automatically.',
+              style: MamsText.body(size: 12, weight: FontWeight.w400, color: MamsColors.onAccent),
             ),
           ),
-          Text(
-            closed ? 'Closed' : hours.replaceAll(' - ', ' – '),
-            style: MamsText.display(
-              size: 14,
-              weight: FontWeight.w600,
-              color: closed ? MamsColors.mutedText : (isToday ? MamsColors.onAccent : MamsColors.foreground),
-            ).copyWith(fontFeatures: const [FontFeature.tabularFigures()]),
+        ],
+      ),
+    );
+  }
+}
+
+/// Profile card from the design: ink banner, overlapping initials avatar,
+/// name, role line and a two-column details grid.
+class StaffProfileCard extends StatelessWidget {
+  const StaffProfileCard({
+    super.key,
+    required this.name,
+    required this.subtitle,
+    required this.staffId,
+    required this.email,
+    required this.department,
+    required this.joined,
+  });
+
+  final String name;
+  final String subtitle;
+  final String staffId;
+  final String email;
+  final String department;
+  final String joined;
+
+  @override
+  Widget build(BuildContext context) {
+    final fields = [
+      ('Staff ID', staffId),
+      ('Email', email),
+      ('Department', department),
+      ('Joined', joined),
+    ];
+
+    return Container(
+      decoration: BoxDecoration(
+        color: MamsColors.card,
+        borderRadius: BorderRadius.circular(MamsRadius.hero),
+        border: Border.all(color: MamsColors.border),
+        boxShadow: MamsShadows.soft,
+      ),
+      clipBehavior: Clip.antiAlias,
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          const SizedBox(
+            height: 112,
+            child: DecoratedBox(
+              decoration: BoxDecoration(gradient: MamsColors.inkGradient),
+              child: CircuitGrid(opacity: 1),
+            ),
+          ),
+          Padding(
+            padding: const EdgeInsets.fromLTRB(MamsSpace.xxl, 0, MamsSpace.xxl, MamsSpace.xxl),
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Transform.translate(
+                  offset: const Offset(0, -40),
+                  child: Container(
+                    decoration: BoxDecoration(
+                      shape: BoxShape.circle,
+                      border: Border.all(color: MamsColors.card, width: 4),
+                    ),
+                    child: AvatarInitials(name.isEmpty ? '?' : name, size: 80),
+                  ),
+                ),
+                Transform.translate(
+                  offset: const Offset(0, -28),
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Text(name.isEmpty ? 'Unnamed staff' : name, style: MamsText.display(size: 24)),
+                      Text(
+                        subtitle,
+                        style: MamsText.body(weight: FontWeight.w400, color: MamsColors.mutedText),
+                      ),
+                    ],
+                  ),
+                ),
+                LayoutBuilder(
+                  builder: (context, constraints) {
+                    final w = (constraints.maxWidth - MamsSpace.lg) / 2;
+                    return Wrap(
+                      spacing: MamsSpace.lg,
+                      runSpacing: MamsSpace.lg,
+                      children: [
+                        for (final (label, value) in fields)
+                          SizedBox(
+                            width: w,
+                            child: Column(
+                              crossAxisAlignment: CrossAxisAlignment.start,
+                              children: [
+                                Text(
+                                  label.toUpperCase(),
+                                  style: MamsText.body(
+                                    size: 12,
+                                    weight: FontWeight.w500,
+                                    color: MamsColors.mutedText,
+                                  ).copyWith(letterSpacing: 0.6),
+                                ),
+                                const SizedBox(height: 4),
+                                Text(
+                                  value.isEmpty ? '—' : value,
+                                  maxLines: 1,
+                                  overflow: TextOverflow.ellipsis,
+                                  style: MamsText.body(weight: FontWeight.w500),
+                                ),
+                              ],
+                            ),
+                          ),
+                      ],
+                    );
+                  },
+                ),
+              ],
+            ),
           ),
         ],
       ),

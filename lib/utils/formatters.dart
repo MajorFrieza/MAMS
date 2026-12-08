@@ -77,3 +77,26 @@ String timeAgo(DateTime then) {
 /// enough to load on the UI thread that Android showed "isn't responding".
 /// The result's fields (hour, day...) are Malaysian wall-clock values.
 DateTime malaysiaNow() => DateTime.now().toUtc().add(const Duration(hours: 8));
+
+/// "Monday, 7 December" (page subtitles).
+String formatDayMonth(DateTime d) => '${_weekdays[d.weekday - 1]}, ${d.day} ${_months[d.month - 1]}';
+
+/// "21 Dec" (leave requests in the current year).
+String formatDayShortMonth(DateTime d) => '${d.day} ${_months[d.month - 1].substring(0, 3)}';
+
+/// "now", "5m ago", "2h ago", "4d ago", "3w ago" (notification lists).
+String shortAgo(DateTime then) {
+  final diff = DateTime.now().difference(then);
+  if (diff.inMinutes < 1) return 'now';
+  if (diff.inMinutes < 60) return '${diff.inMinutes}m ago';
+  if (diff.inHours < 24) return '${diff.inHours}h ago';
+  if (diff.inDays < 7) return '${diff.inDays}d ago';
+  return '${(diff.inDays / 7).floor()}w ago';
+}
+
+/// "8:24 AM" from a stored "08:24 AM".
+String trimClock(String? text) {
+  if (text == null || text.trim().isEmpty) return '—';
+  final t = text.trim();
+  return t.startsWith('0') ? t.substring(1) : t;
+}

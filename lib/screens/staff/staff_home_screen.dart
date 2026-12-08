@@ -22,7 +22,6 @@ class StaffHomeScreen extends StatefulWidget {
 
 class _StaffHomeScreenState extends State<StaffHomeScreen> {
   String _name = '';
-  String _staffId = '';
   bool _hasUnread = false;
   StreamSubscription<List<LeaveNotification>>? _unreadSub;
 
@@ -61,7 +60,6 @@ class _StaffHomeScreenState extends State<StaffHomeScreen> {
       if (!mounted) return;
       setState(() {
         _name = (data['name'] ?? user.email ?? '').toString();
-        _staffId = (data['staffId'] ?? '').toString();
       });
     } catch (e) {
       debugPrint('Staff home: could not load user: $e');
@@ -86,7 +84,7 @@ class _StaffHomeScreenState extends State<StaffHomeScreen> {
     return AppShell(
       portalLabel: 'Staff portal',
       userName: _name.isEmpty ? 'Staff' : _name,
-      userSubtitle: _staffId.isEmpty ? 'Staff' : 'Staff ID $_staffId',
+      userSubtitle: 'Staff',
       onSignOut: _signOut,
       onNotifications: _openNotifications,
       hasUnreadNotifications: _hasUnread,
@@ -95,21 +93,20 @@ class _StaffHomeScreenState extends State<StaffHomeScreen> {
           icon: LucideIcons.fingerprint,
           label: 'Clock in',
           title: firstName.isEmpty ? 'Clock in' : 'Hi, $firstName',
-          subtitle: formatLongDate(DateTime.now()),
+          subtitle: formatDayMonth(malaysiaNow()),
           child: _clock,
         ),
         ShellDestination(
-          icon: LucideIcons.calendar,
+          icon: LucideIcons.calendarDays,
           label: 'Leave',
           title: 'Leave',
-          subtitle: 'Balances, requests and history',
+          subtitle: 'Balances, requests and new applications',
           child: _leave,
         ),
         ShellDestination(
-          icon: LucideIcons.user,
+          icon: LucideIcons.userRound,
           label: 'Profile',
           title: 'Profile',
-          subtitle: 'Your details and working hours',
           child: _profile,
         ),
       ],

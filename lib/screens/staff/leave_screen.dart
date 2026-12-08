@@ -19,7 +19,7 @@ class LeaveScreen extends StatefulWidget {
 }
 
 class _LeaveScreenState extends State<LeaveScreen> {
-  String? selectedLeaveType;
+  String? selectedLeaveType = 'Annual Leave';
   DateTime? startDate;
   DateTime? endDate;
   final List<String> leaveTypes = ['Annual Leave', 'Compassionate Leave'];
@@ -72,7 +72,13 @@ class _LeaveScreenState extends State<LeaveScreen> {
   Future<void> _submitLeaveRequest() async {
     if (selectedLeaveType == null || startDate == null || endDate == null) {
       ScaffoldMessenger.of(context).showSnackBar(
-        const SnackBar(content: Text('Please complete all required fields')),
+        const SnackBar(content: Text('Please choose the From and To dates')),
+      );
+      return;
+    }
+    if (_reasonController.text.trim().isEmpty) {
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(content: Text('Please briefly explain your leave')),
       );
       return;
     }
@@ -148,7 +154,7 @@ class _LeaveScreenState extends State<LeaveScreen> {
 
       if (mounted) {
         setState(() {
-          selectedLeaveType = null;
+          selectedLeaveType = 'Annual Leave';
           startDate = null;
           endDate = null;
           _attachment = null;
@@ -248,6 +254,11 @@ class _LeaveScreenState extends State<LeaveScreen> {
                   'dayCount': (startDate != null && endDate != null)
                       ? _dayCount(startDate, endDate)
                       : 0,
+                  'startYear': startDate?.year,
+                  'reason': (m['reason'] ?? '').toString(),
+                  'shortRange': (startDate != null && endDate != null)
+                      ? _shortRange(startDate, endDate)
+                      : '',
                   'appliedDate': formatApplied(m['appliedDate'] ?? ''),
                   'ref': d.reference,
                   'attachmentId': m['attachmentId'],
@@ -337,93 +348,111 @@ class _LeaveScreenState extends State<LeaveScreen> {
     if (picked != null) setState(() => endDate = picked);
   }
 
+  /// "21 Dec – 23 Dec", "1 Dec", with the year only when it isn't this year.
+  static String _shortRange(DateTime start, DateTime end) {
+    final thisYear = DateTime.now().year;
+    String f(DateTime d) =>
+        d.year == thisYear ? formatDayShortMonth(d) : '${formatDayShortMonth(d)} ${d.year}';
+    return DateUtils.isSameDay(start, end) ? f(start) : '${f(start)} – ${f(end)}';
+  }
+
+  /// Days of approved leave this year, per balance type.
+  int _usedThisYear(String key) {
+    final year = DateTime.now().year;
+    var used = 0;
+    for (final l in leaveHistory) {
+      if (l['status'] == 'Approved' &&
+          l['startYear'] == year &&
+          _keyFor(l['leaveType']?.toString()) == key) {
+        used += (l['dayCount'] as int?) ?? 0;
+      }
+    }
+    return used;
+  }
+
   @override
   Widget build(BuildContext context) {
     final pad = MamsSpace.pagePadding(context);
+    final desktop = MamsSpace.isDesktop(context);
+    final form = _formPanel();
+    final history = _historyPanel();
+    return ListView(
+      padding: EdgeInsets.all(pad),
+      children: [
+        _balanceCards(),
+        const SizedBox(height: MamsSpace.xxl),
+        if (desktop)
+          Row(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Expanded(flex: 10, child: form),
+              const SizedBox(width: MamsSpace.xxl),
+              Expanded(flex: 13, child: history),
+            ],
+          )
+        else ...[
+          form,
+          const SizedBox(height: MamsSpace.xxl),
+          history,
+        ],
+      ],
+    );
+  }
+
+  Widget _balanceCards() {
+    final cards = [
+      for (final key in const ['Annual', 'Compassionate'])
+        _BalanceCard(
+          type: key,
+          left: leaveBalances[key] ?? 0,
+          used: _usedThisYear(key),
+        ),
+    ];
     return LayoutBuilder(
       builder: (context, constraints) {
-        final wide = constraints.maxWidth >= 900;
-        final form = _formPanel();
-        final history = _historyPanel();
-        return ListView(
-          padding: EdgeInsets.all(pad),
+        if (constraints.maxWidth < 560) {
+          return Column(
+            children: [cards[0], const SizedBox(height: MamsSpace.lg), cards[1]],
+          );
+        }
+        return Row(
           children: [
-            _balanceTiles(),
-            const SizedBox(height: MamsSpace.xxl),
-            if (wide)
-              Row(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  Expanded(flex: 5, child: form),
-                  const SizedBox(width: MamsSpace.xxl),
-                  Expanded(flex: 6, child: history),
-                ],
-              )
-            else ...[
-              form,
-              const SizedBox(height: MamsSpace.lg),
-              history,
-            ],
+            Expanded(child: cards[0]),
+            const SizedBox(width: MamsSpace.lg),
+            Expanded(child: cards[1]),
           ],
         );
       },
     );
   }
 
-  Widget _balanceTiles() {
-    return Row(
-      children: [
-        Expanded(
-          child: StatTile(
-            label: 'Annual leave',
-            value: '${leaveBalances['Annual'] ?? 0}',
-            icon: LucideIcons.calendarDays,
-            hint: 'Days left',
-          ),
-        ),
-        const SizedBox(width: MamsSpace.lg),
-        Expanded(
-          child: StatTile(
-            label: 'Compassionate',
-            value: '${leaveBalances['Compassionate'] ?? 0}',
-            icon: LucideIcons.heartHandshake,
-            hint: 'Days left',
-          ),
-        ),
-      ],
-    );
-  }
-
   Widget _label(String text) => Padding(
         padding: const EdgeInsets.only(bottom: MamsSpace.sm),
-        child: Text(text, style: MamsText.body(weight: FontWeight.w600)),
+        child: Text(text, style: MamsText.body(weight: FontWeight.w500)),
       );
 
   Widget _formPanel() {
     final days = _daysRequested;
     final balanceKey = _keyFor(selectedLeaveType);
     final balance = _available(balanceKey);
-    final overBalance = selectedLeaveType != null && days != null && days > balance;
+    final overBalance = days != null && days > balance;
 
     return MamsPanel(
-      title: 'Apply for leave',
+      title: 'New application',
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
-          _label('Leave type'),
-          DropdownButtonFormField<String>(
-            initialValue: selectedLeaveType,
-            hint: Text(
-              'Select leave type',
-              style: MamsText.body(weight: FontWeight.w400, color: MamsColors.mutedText),
-            ),
-            style: MamsText.body(weight: FontWeight.w600),
-            icon: const Icon(LucideIcons.chevronDown, size: 18),
-            borderRadius: BorderRadius.circular(MamsRadius.control),
-            items: [
-              for (final type in leaveTypes) DropdownMenuItem(value: type, child: Text(type)),
+          Wrap(
+            spacing: MamsSpace.sm,
+            runSpacing: MamsSpace.sm,
+            children: [
+              for (final type in leaveTypes)
+                _TypeChip(
+                  label: type.replaceAll(' Leave', ''),
+                  selected: selectedLeaveType == type,
+                  onTap: () => setState(() => selectedLeaveType = type),
+                ),
             ],
-            onChanged: (value) => setState(() => selectedLeaveType = value),
           ),
           const SizedBox(height: MamsSpace.lg),
           Row(
@@ -432,7 +461,7 @@ class _LeaveScreenState extends State<LeaveScreen> {
                 child: Column(
                   crossAxisAlignment: CrossAxisAlignment.stretch,
                   children: [
-                    _label('Start date'),
+                    _label('From'),
                     _DateField(value: startDate, hint: 'Select', onTap: _pickStart),
                   ],
                 ),
@@ -442,7 +471,7 @@ class _LeaveScreenState extends State<LeaveScreen> {
                 child: Column(
                   crossAxisAlignment: CrossAxisAlignment.stretch,
                   children: [
-                    _label('End date'),
+                    _label('To'),
                     _DateField(value: endDate, hint: 'Select', onTap: _pickEnd),
                   ],
                 ),
@@ -452,9 +481,7 @@ class _LeaveScreenState extends State<LeaveScreen> {
           if (days != null) ...[
             const SizedBox(height: MamsSpace.sm),
             Text(
-              selectedLeaveType == null
-                  ? '${_daysLabel(days)} selected'
-                  : '${_daysLabel(days)} · ${overBalance ? 'only $balance left' : '${balance - days} left after this'}',
+              '${_daysLabel(days)} · ${overBalance ? 'only $balance left' : '${balance - days} left after this'}',
               style: MamsText.body(
                 size: 12,
                 weight: FontWeight.w500,
@@ -463,21 +490,21 @@ class _LeaveScreenState extends State<LeaveScreen> {
             ),
           ],
           const SizedBox(height: MamsSpace.lg),
-          _label('Reason (optional)'),
+          _label('Reason'),
           TextField(
             controller: _reasonController,
-            minLines: 2,
-            maxLines: 4,
+            minLines: 3,
+            maxLines: 5,
             textCapitalization: TextCapitalization.sentences,
-            decoration: const InputDecoration(hintText: 'e.g. Family event in Kuching'),
+            decoration: const InputDecoration(hintText: 'Briefly explain your leave'),
           ),
           const SizedBox(height: MamsSpace.lg),
           _label('Attachment (optional)'),
           _attachmentPicker(),
-          const SizedBox(height: MamsSpace.xxl),
+          const SizedBox(height: MamsSpace.lg),
           GoldButton(
             label: _submitting ? 'Submitting…' : 'Submit request',
-            icon: LucideIcons.send,
+            icon: LucideIcons.plus,
             loading: _submitting,
             expand: true,
             onPressed: _preparingFile ? null : _submitLeaveRequest,
@@ -492,14 +519,14 @@ class _LeaveScreenState extends State<LeaveScreen> {
 
     if (_preparingFile) {
       return Container(
-        padding: const EdgeInsets.all(MamsSpace.lg),
+        padding: const EdgeInsets.all(MamsSpace.md),
         decoration: BoxDecoration(
           color: MamsColors.muted,
-          borderRadius: BorderRadius.circular(MamsRadius.control),
+          borderRadius: BorderRadius.circular(MamsRadius.input),
         ),
         child: Row(
           children: [
-            const SizedBox(width: 20, height: 20, child: CircularProgressIndicator(strokeWidth: 2)),
+            const SizedBox(width: 18, height: 18, child: CircularProgressIndicator(strokeWidth: 2)),
             const SizedBox(width: MamsSpace.md),
             Expanded(child: Text('Preparing file…', style: MamsText.body(size: 13, weight: FontWeight.w600))),
           ],
@@ -517,17 +544,17 @@ class _LeaveScreenState extends State<LeaveScreen> {
         padding: const EdgeInsets.symmetric(horizontal: MamsSpace.md, vertical: MamsSpace.sm),
         decoration: BoxDecoration(
           color: MamsColors.muted,
-          borderRadius: BorderRadius.circular(MamsRadius.control),
+          borderRadius: BorderRadius.circular(MamsRadius.input),
           border: Border.all(color: MamsColors.border),
         ),
         child: Row(
           children: [
             if (isPdf)
-              const IconTile(LucideIcons.fileText, size: 40)
+              const IconTile(LucideIcons.fileText, size: 36)
             else
               ClipRRect(
-                borderRadius: BorderRadius.circular(MamsRadius.chip),
-                child: Image.memory(file.bytes, width: 40, height: 40, fit: BoxFit.cover),
+                borderRadius: BorderRadius.circular(8),
+                child: Image.memory(file.bytes, width: 36, height: 36, fit: BoxFit.cover),
               ),
             const SizedBox(width: MamsSpace.md),
             Expanded(
@@ -553,36 +580,26 @@ class _LeaveScreenState extends State<LeaveScreen> {
       );
     }
 
-    return InkWell(
-      onTap: _pickFile,
-      borderRadius: BorderRadius.circular(MamsRadius.control),
-      child: Container(
-        padding: const EdgeInsets.symmetric(vertical: MamsSpace.xl, horizontal: MamsSpace.lg),
-        decoration: BoxDecoration(
-          color: MamsColors.background,
-          borderRadius: BorderRadius.circular(MamsRadius.control),
-          border: Border.all(color: MamsColors.border, width: 1.5),
-        ),
-        child: Column(
-          children: [
-            const IconTile(LucideIcons.upload, size: 40),
-            const SizedBox(height: MamsSpace.sm),
-            Text('Attach a file', style: MamsText.body(weight: FontWeight.w600)),
-            const SizedBox(height: 2),
-            Text(
-              'PDF up to ${LeaveAttachments.formatSize(LeaveAttachments.maxBytes)}, or a photo (resized automatically)',
-              textAlign: TextAlign.center,
-              style: muted,
-            ),
-          ],
-        ),
+    return OutlinedButton.icon(
+      onPressed: _pickFile,
+      icon: const Icon(LucideIcons.paperclip, size: 16),
+      label: Text(
+        'Attach PDF or photo (e.g. medical certificate)',
+        overflow: TextOverflow.ellipsis,
+        style: MamsText.body(size: 13, weight: FontWeight.w500, color: MamsColors.mutedText),
+      ),
+      style: OutlinedButton.styleFrom(
+        alignment: Alignment.centerLeft,
+        foregroundColor: MamsColors.mutedText,
+        padding: const EdgeInsets.symmetric(horizontal: 14),
+        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(MamsRadius.input)),
       ),
     );
   }
 
   Widget _historyPanel() {
     return MamsPanel(
-      title: 'Your requests',
+      title: 'My requests',
       child: leaveHistory.isEmpty
           ? const EmptyState(
               icon: LucideIcons.calendarDays,
@@ -594,6 +611,116 @@ class _LeaveScreenState extends State<LeaveScreen> {
                 for (final leave in leaveHistory) _LeaveRow(leave: leave, onOpenAttachment: _openAttachment),
               ],
             ),
+    );
+  }
+}
+
+/// Leave type option ("Annual", "Compassionate").
+class _TypeChip extends StatelessWidget {
+  const _TypeChip({required this.label, required this.selected, required this.onTap});
+
+  final String label;
+  final bool selected;
+  final VoidCallback onTap;
+
+  @override
+  Widget build(BuildContext context) {
+    return Material(
+      color: selected ? MamsColors.accent : Colors.transparent,
+      shape: StadiumBorder(
+        side: BorderSide(color: selected ? MamsColors.gold : MamsColors.border),
+      ),
+      child: InkWell(
+        customBorder: const StadiumBorder(),
+        onTap: onTap,
+        child: Padding(
+          padding: const EdgeInsets.symmetric(horizontal: MamsSpace.lg, vertical: 6),
+          child: Text(
+            label,
+            style: MamsText.body(
+              weight: FontWeight.w500,
+              color: selected ? MamsColors.onAccent : MamsColors.mutedText,
+            ),
+          ),
+        ),
+      ),
+    );
+  }
+}
+
+/// "Annual  7 / 15" with a gold progress bar and "8 days used".
+class _BalanceCard extends StatelessWidget {
+  const _BalanceCard({required this.type, required this.left, required this.used});
+
+  final String type;
+  final int left;
+  final int used;
+
+  @override
+  Widget build(BuildContext context) {
+    final total = left + used;
+    final fraction = total == 0 ? 0.0 : left / total;
+    return Container(
+      padding: const EdgeInsets.all(MamsSpace.xl),
+      decoration: BoxDecoration(
+        color: MamsColors.card,
+        borderRadius: BorderRadius.circular(MamsRadius.card),
+        border: Border.all(color: MamsColors.border),
+        boxShadow: MamsShadows.soft,
+      ),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          Row(
+            crossAxisAlignment: CrossAxisAlignment.baseline,
+            textBaseline: TextBaseline.alphabetic,
+            children: [
+              Expanded(
+                child: Text(
+                  type,
+                  style: MamsText.body(weight: FontWeight.w500, color: MamsColors.mutedText),
+                ),
+              ),
+              Text.rich(
+                TextSpan(
+                  text: '$left',
+                  style: MamsText.display(size: 24),
+                  children: [
+                    TextSpan(
+                      text: ' / $total',
+                      style: MamsText.body(weight: FontWeight.w500, color: MamsColors.mutedText),
+                    ),
+                  ],
+                ),
+              ),
+            ],
+          ),
+          const SizedBox(height: MamsSpace.lg),
+          ClipRRect(
+            borderRadius: BorderRadius.circular(999),
+            child: SizedBox(
+              height: 8,
+              child: Stack(
+                children: [
+                  const Positioned.fill(child: ColoredBox(color: MamsColors.muted)),
+                  FractionallySizedBox(
+                    widthFactor: fraction.clamp(0.0, 1.0),
+                    child: const DecoratedBox(
+                      decoration: BoxDecoration(gradient: MamsColors.goldGradient),
+                      child: SizedBox.expand(),
+                    ),
+                  ),
+                ],
+              ),
+            ),
+          ),
+          const SizedBox(height: MamsSpace.sm),
+          Text(
+            '$used day${used == 1 ? '' : 's'} used',
+            style: MamsText.body(size: 12, weight: FontWeight.w400, color: MamsColors.mutedText),
+          ),
+        ],
+      ),
     );
   }
 }
@@ -634,31 +761,32 @@ class _LeaveRow extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final muted = MamsText.body(size: 12, weight: FontWeight.w400, color: MamsColors.mutedText);
     final hasAttachment = leave['attachmentId'] != null || leave['attachmentUrl'] != null;
-    final days = (leave['days'] ?? '').toString();
+    final type = (leave['leaveType'] ?? 'Leave').toString().replaceAll(' Leave', '');
+    final range = (leave['shortRange'] ?? '').toString();
+    final reason = (leave['reason'] ?? '').toString();
     return Padding(
       padding: const EdgeInsets.symmetric(vertical: MamsSpace.md),
       child: Row(
-        crossAxisAlignment: CrossAxisAlignment.start,
         children: [
-          const IconTile(LucideIcons.calendarDays, size: 36),
-          const SizedBox(width: MamsSpace.md),
           Expanded(
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
                 Text(
-                  '${leave['leaveType'] ?? 'Leave'}${days.isEmpty ? '' : ' · $days'}',
-                  style: MamsText.body(weight: FontWeight.w600),
+                  '$type leave${range.isEmpty ? '' : ' · $range'}',
+                  style: MamsText.body(weight: FontWeight.w500),
                 ),
-                const SizedBox(height: 2),
-                Text((leave['dateRange'] ?? '').toString(), style: muted),
-                if ((leave['appliedDate'] ?? '').toString().isNotEmpty)
-                  Text('Applied ${leave['appliedDate']}', style: muted),
+                if (reason.isNotEmpty)
+                  Text(
+                    reason,
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                    style: MamsText.body(weight: FontWeight.w400, color: MamsColors.mutedText),
+                  ),
                 if (hasAttachment)
                   Padding(
-                    padding: const EdgeInsets.only(top: 4),
+                    padding: const EdgeInsets.only(top: 2),
                     child: InkWell(
                       onTap: () => onOpenAttachment(leave),
                       child: Row(
@@ -681,7 +809,7 @@ class _LeaveRow extends StatelessWidget {
               ],
             ),
           ),
-          const SizedBox(width: MamsSpace.sm),
+          const SizedBox(width: MamsSpace.md),
           StatusPill.fromText((leave['status'] ?? 'Pending').toString()),
         ],
       ),

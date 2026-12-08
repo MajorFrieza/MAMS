@@ -180,7 +180,7 @@ class _LoginScreenState extends State<LoginScreen> {
   Widget _form({required bool showLogo}) {
     final isStaff = role == 'Staff';
     final idLabel = isStaff ? 'Staff ID' : 'Admin ID';
-    final labelStyle = MamsText.body(weight: FontWeight.w600);
+    final labelStyle = MamsText.body(weight: FontWeight.w500);
 
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
@@ -218,7 +218,6 @@ class _LoginScreenState extends State<LoginScreen> {
           autofillHints: const [AutofillHints.username],
           decoration: InputDecoration(
             hintText: 'Enter your $idLabel',
-            prefixIcon: const Icon(LucideIcons.user, size: 18, color: MamsColors.mutedText),
           ),
         ),
         const SizedBox(height: MamsSpace.lg),
@@ -234,7 +233,6 @@ class _LoginScreenState extends State<LoginScreen> {
           },
           decoration: InputDecoration(
             hintText: 'Enter your password',
-            prefixIcon: const Icon(LucideIcons.lock, size: 18, color: MamsColors.mutedText),
             suffixIcon: IconButton(
               tooltip: _obscurePassword ? 'Show password' : 'Hide password',
               onPressed: () => setState(() => _obscurePassword = !_obscurePassword),

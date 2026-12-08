@@ -12,6 +12,7 @@ import '../../services/working_hours.dart';
 import '../../utils/formatters.dart';
 import '../../widgets/attendance_row.dart';
 import '../../widgets/ui/ui.dart';
+import 'attendance_history_screen.dart';
 import 'face_recognition_screen.dart';
 import 'notifications_screen.dart';
 
@@ -37,7 +38,6 @@ class _ClockScreenState extends State<ClockScreen> {
   AttendanceRecord? _todayAttendance;
   final AttendanceDatabase _attendanceDb = AttendanceDatabase();
   String _currentLocation = "Loading location...";
-  bool _loadingLocation = true;
 
   /// True while a check-in/out is being prepared (geofence + address lookup),
   /// so a second tap can't start another one.
@@ -115,7 +115,7 @@ class _ClockScreenState extends State<ClockScreen> {
     final monthEnd = DateTime(now.year, now.month + 1, 1).subtract(const Duration(seconds: 1));
     final results = await Future.wait([
       _attendanceDb.getAttendanceStats(monthStart, monthEnd),
-      _attendanceDb.getLastNAttendance(5),
+      _attendanceDb.getLastNAttendance(6),
     ]);
     if (!mounted) return;
     setState(() {
@@ -162,13 +162,11 @@ class _ClockScreenState extends State<ClockScreen> {
       if (!mounted) return;
       setState(() {
         _currentLocation = location ?? "Location unavailable";
-        _loadingLocation = false;
       });
     } catch (e) {
       if (!mounted) return;
       setState(() {
         _currentLocation = "Tap Check In to enable location";
-        _loadingLocation = false;
       });
     }
   }
@@ -184,9 +182,6 @@ class _ClockScreenState extends State<ClockScreen> {
       // give system a moment and then try to reload
       await Future.delayed(const Duration(milliseconds: 500));
       if (!mounted) return;
-      setState(() {
-        _loadingLocation = true;
-      });
       await _loadCurrentLocation();
       await _refreshGeofence();
     } else {
@@ -219,13 +214,19 @@ class _ClockScreenState extends State<ClockScreen> {
         _currentLocation = location ?? "Location unavailable";
       });
 
+      // Opens as a popup card over this screen, as in the design.
       final result = await Navigator.push<bool>(
         context,
-        MaterialPageRoute(
-          builder: (_) => FaceRecognitionScreen(
+        PageRouteBuilder<bool>(
+          opaque: false,
+          transitionDuration: const Duration(milliseconds: 200),
+          reverseTransitionDuration: const Duration(milliseconds: 150),
+          pageBuilder: (_, _, _) => FaceRecognitionScreen(
             attendanceType: attendanceType,
             location: _currentLocation,
           ),
+          transitionsBuilder: (_, animation, _, child) =>
+              FadeTransition(opacity: animation, child: child),
         ),
       );
       return result == true;
@@ -322,70 +323,62 @@ class _ClockScreenState extends State<ClockScreen> {
   @override
   Widget build(BuildContext context) {
     final pad = MamsSpace.pagePadding(context);
+    final desktop = MamsSpace.isDesktop(context);
+    final hero = _HeroCard(state: this);
+    final side = Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        _statTiles(),
+        const SizedBox(height: MamsSpace.lg),
+        _notificationsPanel(),
+      ],
+    );
+
     return RefreshIndicator(
       color: MamsColors.gold,
       onRefresh: () async {
         await Future.wait([_loadTodayAttendance(), _loadSummary(), _refreshGeofence()]);
       },
-      child: LayoutBuilder(
-        builder: (context, constraints) {
-          final wide = constraints.maxWidth >= 900;
-          final hero = _HeroCard(state: this);
-          final stats = _statTiles();
-          final notifications = _notificationsPanel();
-          final recent = _recentPanel();
-
-          return ListView(
-            padding: EdgeInsets.all(pad),
-            physics: const AlwaysScrollableScrollPhysics(),
-            children: [
-              if (wide)
-                Row(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                    Expanded(
-                      flex: 7,
-                      child: Column(
-                        children: [hero, const SizedBox(height: MamsSpace.xxl), recent],
-                      ),
-                    ),
-                    const SizedBox(width: MamsSpace.xxl),
-                    Expanded(
-                      flex: 5,
-                      child: Column(
-                        children: [stats, const SizedBox(height: MamsSpace.xxl), notifications],
-                      ),
-                    ),
-                  ],
-                )
-              else ...[
-                hero,
-                const SizedBox(height: MamsSpace.xl),
-                stats,
-                const SizedBox(height: MamsSpace.lg),
-                notifications,
-                const SizedBox(height: MamsSpace.lg),
-                recent,
+      child: ListView(
+        padding: EdgeInsets.all(pad),
+        physics: const AlwaysScrollableScrollPhysics(),
+        children: [
+          if (desktop)
+            Row(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Expanded(flex: 13, child: hero),
+                const SizedBox(width: MamsSpace.xxl),
+                Expanded(flex: 10, child: side),
               ],
-            ],
-          );
-        },
+            )
+          else ...[
+            hero,
+            const SizedBox(height: MamsSpace.xxl),
+            side,
+          ],
+          const SizedBox(height: MamsSpace.xxl),
+          _recentPanel(),
+        ],
       ),
     );
   }
 
   Widget _statTiles() {
     final s = _monthStats;
-    final present = s == null ? '–' : '${s.presentCount + s.lateCount}';
+    final today = malaysiaNow();
+    final present = s == null
+        ? '–'
+        : '${s.presentCount + s.lateCount} / ${WorkingHours.workingDaysSoFar(today)}';
     final late = s == null ? '–' : '${s.lateCount}';
     return Row(
       children: [
         Expanded(
           child: StatTile(
-            label: 'Days present',
+            label: 'This month',
             value: present,
             icon: LucideIcons.calendarCheck,
-            hint: 'This month',
+            hint: 'days present',
           ),
         ),
         const SizedBox(width: MamsSpace.lg),
@@ -393,45 +386,75 @@ class _ClockScreenState extends State<ClockScreen> {
           child: StatTile(
             label: 'Late',
             value: late,
-            icon: LucideIcons.clockAlert,
-            hint: 'After 8:30 AM',
+            icon: LucideIcons.timerReset,
+            hint: 'this month',
           ),
         ),
       ],
     );
   }
 
+  /// Leave decisions plus late check-ins from the past week, newest first.
+  List<_Note> _notesFrom(List<LeaveNotification> leave) {
+    final notes = <_Note>[
+      for (final n in leave)
+        _Note(
+          title: n.isApproved ? 'Leave approved' : 'Leave rejected',
+          body: 'Your ${_leaveWord(n.leaveType)} leave'
+              '${n.startDate == null ? '' : ' on ${_leaveDates(n.startDate!, n.endDate)}'} '
+              'was ${n.isApproved ? 'approved' : 'rejected'}.',
+          when: n.updatedAt,
+        ),
+    ];
+    final weekAgo = DateTime.now().subtract(const Duration(days: 7));
+    for (final r in _recent) {
+      final day = r.date.toLocal();
+      if (r.status.toLowerCase() != 'late' || day.isBefore(weekAgo)) continue;
+      final t = parseClockTime(r.checkInTime);
+      notes.add(_Note(
+        title: 'Late check-in recorded',
+        body: 'You checked in at ${trimClock(r.checkInTime)} on ${weekdayName(day.weekday)}.',
+        when: t == null ? day : DateTime(day.year, day.month, day.day, t.hour, t.minute),
+      ));
+    }
+    notes.sort((a, b) => (b.when ?? DateTime(0)).compareTo(a.when ?? DateTime(0)));
+    return notes;
+  }
+
+  static String _leaveWord(String type) =>
+      type.toLowerCase().replaceAll(' leave', '').trim();
+
+  static String _leaveDates(DateTime start, DateTime? end) {
+    if (end == null || DateUtils.isSameDay(start, end)) return formatDayShortMonth(start);
+    return '${formatDayShortMonth(start)} – ${formatDayShortMonth(end)}';
+  }
+
   Widget _notificationsPanel() {
     return MamsPanel(
       title: 'Notifications',
-      trailing: TextButton(onPressed: _openNotifications, child: const Text('View all')),
       child: StreamBuilder<List<LeaveNotification>>(
         stream: _notifications,
         builder: (context, snap) {
-          if (snap.hasError) {
+          final notes = _notesFrom(snap.data ?? const []).take(3).toList();
+          if (notes.isEmpty) {
             return Text(
-              'Notifications could not load.',
+              snap.hasError
+                  ? 'Notifications could not load.'
+                  : "You're all caught up. Leave decisions and late check-ins show up here.",
               style: MamsText.body(size: 13, weight: FontWeight.w400, color: MamsColors.mutedText),
             );
           }
-          if (!snap.hasData) {
-            return const Padding(
-              padding: EdgeInsets.all(MamsSpace.lg),
-              child: Center(child: CircularProgressIndicator()),
-            );
-          }
-          final items = snap.data!;
-          if (items.isEmpty) {
-            return const EmptyState(
-              icon: LucideIcons.bellOff,
-              title: "You're all caught up",
-              message: 'Leave decisions will show up here.',
-            );
-          }
-          return DividedColumn(
-            children: [
-              for (final n in items.take(3)) LeaveNotificationCard(n, compact: true),
-            ],
+          return GestureDetector(
+            onTap: _openNotifications,
+            behavior: HitTestBehavior.opaque,
+            child: Column(
+              children: [
+                for (var i = 0; i < notes.length; i++) ...[
+                  if (i > 0) const SizedBox(height: MamsSpace.md),
+                  _NoteRow(notes[i]),
+                ],
+              ],
+            ),
           );
         },
       ),
@@ -441,6 +464,14 @@ class _ClockScreenState extends State<ClockScreen> {
   Widget _recentPanel() {
     return MamsPanel(
       title: 'Recent attendance',
+      trailing: _recent.isEmpty
+          ? null
+          : TextButton(
+              onPressed: () => Navigator.of(context).push(
+                MaterialPageRoute(builder: (_) => const AttendanceHistoryScreen()),
+              ),
+              child: const Text('View all'),
+            ),
       child: _loadingSummary
           ? const Padding(
               padding: EdgeInsets.all(MamsSpace.lg),
@@ -457,6 +488,56 @@ class _ClockScreenState extends State<ClockScreen> {
   }
 }
 
+class _Note {
+  const _Note({required this.title, required this.body, this.when});
+
+  final String title;
+  final String body;
+  final DateTime? when;
+}
+
+/// Gold dot · title and body · time, as in the design's notifications panel.
+class _NoteRow extends StatelessWidget {
+  const _NoteRow(this.note);
+
+  final _Note note;
+
+  @override
+  Widget build(BuildContext context) {
+    return Row(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        Container(
+          margin: const EdgeInsets.only(top: 6),
+          width: 8,
+          height: 8,
+          decoration: const BoxDecoration(color: MamsColors.gold, shape: BoxShape.circle),
+        ),
+        const SizedBox(width: MamsSpace.md),
+        Expanded(
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Text(note.title, style: MamsText.body(weight: FontWeight.w600)),
+              Text(
+                note.body,
+                style: MamsText.body(size: 12, weight: FontWeight.w400, color: MamsColors.mutedText),
+              ),
+            ],
+          ),
+        ),
+        if (note.when != null) ...[
+          const SizedBox(width: MamsSpace.md),
+          Text(
+            shortAgo(note.when!),
+            style: MamsText.body(size: 12, weight: FontWeight.w400, color: MamsColors.mutedText),
+          ),
+        ],
+      ],
+    );
+  }
+}
+
 /// The dark hero card: live clock, today's hours, location status and the
 /// check-in / check-out action.
 class _HeroCard extends StatelessWidget {
@@ -467,135 +548,96 @@ class _HeroCard extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final s = state;
-    final desktop = MamsSpace.isDesktop(context);
-    final weekday = DateTime.now().weekday;
-    final hoursToday = WorkingHours.getFormattedHours(weekday);
-    final faint = MamsColors.sidebarText.withValues(alpha: 0.7);
-
-    return InkSurface(
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          Row(
+    return LayoutBuilder(
+      builder: (context, constraints) {
+        // Tailwind's "sm" breakpoint, applied to the card's own width.
+        final sm = constraints.maxWidth >= 560;
+        final hoursToday = WorkingHours.getFormattedHours(malaysiaNow().weekday);
+        return InkSurface(
+          radius: MamsRadius.hero,
+          padding: EdgeInsets.all(sm ? MamsSpace.xxxl : MamsSpace.xxl),
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
             children: [
-              const LiveDot(),
-              const SizedBox(width: 4),
-              Text('LIVE', style: MamsText.overline()),
-            ],
-          ),
-          const SizedBox(height: MamsSpace.sm),
-          FittedBox(
-            fit: BoxFit.scaleDown,
-            alignment: Alignment.centerLeft,
-            child: Row(
-              crossAxisAlignment: CrossAxisAlignment.baseline,
-              textBaseline: TextBaseline.alphabetic,
-              children: [
-                Text(s._clockMain, style: MamsText.clock(size: desktop ? 60 : 48)),
-                const SizedBox(width: MamsSpace.sm),
-                Text(
-                  s._clockPeriod,
-                  style: MamsText.display(size: 18, weight: FontWeight.w600, color: MamsColors.sidebarGold),
-                ),
-              ],
-            ),
-          ),
-          const SizedBox(height: MamsSpace.md),
-          Wrap(
-            spacing: MamsSpace.sm,
-            runSpacing: MamsSpace.sm,
-            children: [
-              _InfoChip(
-                icon: LucideIcons.briefcase,
-                text: hoursToday == 'Closed'
-                    ? 'Closed today'
-                    : 'Today ${hoursToday.replaceAll(' - ', ' – ')}',
+              Row(
+                children: [
+                  const LiveDot(),
+                  const SizedBox(width: 2),
+                  Text('LIVE', style: MamsText.overline().copyWith(letterSpacing: 3)),
+                ],
               ),
-              _geoChip(),
+              const SizedBox(height: MamsSpace.lg),
+              FittedBox(
+                fit: BoxFit.scaleDown,
+                alignment: Alignment.centerLeft,
+                child: Text(
+                  '${s._clockMain} ${s._clockPeriod}',
+                  style: MamsText.clock(size: sm ? 60 : 48),
+                ),
+              ),
+              const SizedBox(height: MamsSpace.sm),
+              Wrap(
+                spacing: MamsSpace.lg,
+                runSpacing: 4,
+                children: [
+                  _InfoText(
+                    icon: LucideIcons.clock,
+                    text: 'Today: $hoursToday',
+                  ),
+                  _geoText(),
+                ],
+              ),
+              const SizedBox(height: MamsSpace.xxxl),
+              _action(sm),
+              if (!s._checkingGeo && !s._geoAllowed && !s._dayComplete) ...[
+                const SizedBox(height: MamsSpace.md),
+                _geoProblem(),
+              ],
             ],
           ),
-          if (!s._loadingLocation && s._currentLocation.isNotEmpty) ...[
-            const SizedBox(height: MamsSpace.sm),
-            Row(
-              children: [
-                Icon(LucideIcons.navigation, size: 12, color: faint),
-                const SizedBox(width: 6),
-                Expanded(
-                  child: Text(
-                    s._currentLocation,
-                    maxLines: 1,
-                    overflow: TextOverflow.ellipsis,
-                    style: MamsText.body(size: 12, weight: FontWeight.w400, color: faint),
-                  ),
-                ),
-              ],
-            ),
-          ],
-          const SizedBox(height: MamsSpace.xl),
-          _action(context),
-          if (!s._checkingGeo && !s._geoAllowed && !s._dayComplete) ...[
-            const SizedBox(height: MamsSpace.md),
-            _geoProblem(),
-          ],
-        ],
-      ),
+        );
+      },
     );
   }
 
-  Widget _geoChip() {
+  Widget _geoText() {
     final s = state;
     if (s._checkingGeo) {
-      return const _InfoChip(icon: LucideIcons.mapPin, text: 'Checking location…', loading: true);
+      return const _InfoText(icon: LucideIcons.mapPin, text: 'Checking location…');
     }
     if (s._geoAllowed) {
-      return const _InfoChip(
-        icon: LucideIcons.mapPin,
-        text: '${_ClockScreenState._officeName} · in range',
-        dotColor: MamsColors.success,
-      );
+      return const _InfoText(icon: LucideIcons.mapPin, text: '${_ClockScreenState._officeName} · in range');
     }
-    return _InfoChip(
-      icon: LucideIcons.locateOff,
-      text: s._geoNoFix ? 'Location off' : 'Out of range',
-      dotColor: MamsColors.danger,
+    return _InfoText(
+      icon: LucideIcons.mapPinOff,
+      text: s._geoNoFix ? 'Location off' : '${_ClockScreenState._officeName} · out of range',
+      warn: true,
     );
   }
 
-  Widget _action(BuildContext context) {
+  Widget _action(bool sm) {
     final s = state;
     final record = s._todayAttendance;
     final canUseGeo = s._geoAllowed && !s._checkingGeo;
 
     if (s._dayComplete && record != null) {
-      final worked = workedDuration(record.checkInTime, record.checkOutTime);
-      return _RaisedRow(
-        icon: LucideIcons.circleCheck,
-        title: 'Done for today',
-        subtitle: 'In ${record.checkInTime ?? '--'}  ·  Out ${record.checkOutTime ?? '--'}'
-            '${worked == null ? '' : '  ·  $worked'}',
-        trailing: StatusPill.fromText(record.status, onDark: true),
+      return _CheckedBox(
+        label: 'Done for today',
+        value: '${trimClock(record.checkInTime)} – ${trimClock(record.checkOutTime)}',
+        status: record.status,
       );
     }
 
     if (s.checkedIn && record != null) {
-      return Column(
-        crossAxisAlignment: CrossAxisAlignment.stretch,
-        children: [
-          _RaisedRow(
-            icon: LucideIcons.fingerprint,
-            title: 'Checked in at ${record.checkInTime ?? '--'}',
-            subtitle: 'Remember to check out before you leave.',
-            trailing: StatusPill.fromText(record.status, onDark: true),
-          ),
-          const SizedBox(height: MamsSpace.md),
-          GoldButton(
-            label: s._starting ? 'Preparing…' : 'Check out with face',
-            icon: LucideIcons.scanFace,
-            loading: s._starting,
-            expand: true,
-            onPressed: canUseGeo ? s._checkOut : null,
-          ),
-        ],
+      return _CheckedBox(
+        label: 'Checked in at',
+        value: trimClock(record.checkInTime),
+        status: record.status,
+        action: _OutlineInkButton(
+          label: s._starting ? 'Preparing…' : 'Check out',
+          loading: s._starting,
+          onPressed: canUseGeo && !s._starting ? s._checkOut : null,
+        ),
       );
     }
 
@@ -605,7 +647,7 @@ class _HeroCard extends StatelessWidget {
           : (s._starting ? 'Preparing…' : 'Check in with face'),
       icon: LucideIcons.scanFace,
       large: true,
-      expand: true,
+      expand: !sm,
       loading: s._starting || s._checkingGeo,
       onPressed: canUseGeo ? s._checkIn : null,
     );
@@ -614,20 +656,22 @@ class _HeroCard extends StatelessWidget {
   Widget _geoProblem() {
     final s = state;
     return Container(
-      padding: const EdgeInsets.all(MamsSpace.md),
+      padding: const EdgeInsets.fromLTRB(MamsSpace.lg, MamsSpace.sm, MamsSpace.sm, MamsSpace.sm),
       decoration: BoxDecoration(
-        color: MamsColors.danger.withValues(alpha: 0.12),
+        color: MamsColors.sidebarRaised.withValues(alpha: 0.7),
         borderRadius: BorderRadius.circular(MamsRadius.control),
-        border: Border.all(color: MamsColors.danger.withValues(alpha: 0.35)),
+        border: Border.all(color: MamsColors.sidebarBorder),
       ),
       child: Row(
         children: [
-          const Icon(LucideIcons.locateOff, size: 18, color: Color(0xFFF2A09D)),
-          const SizedBox(width: MamsSpace.md),
           Expanded(
             child: Text(
               s._geoMessage,
-              style: MamsText.body(size: 13, color: MamsColors.sidebarStrong),
+              style: MamsText.body(
+                size: 13,
+                weight: FontWeight.w400,
+                color: MamsColors.sidebarText.withValues(alpha: 0.85),
+              ),
             ),
           ),
           const SizedBox(width: MamsSpace.sm),
@@ -638,11 +682,10 @@ class _HeroCard extends StatelessWidget {
               child: const Text('Settings'),
             )
           else
-            IconButton(
-              tooltip: 'Check again',
+            TextButton(
               onPressed: s._refreshGeofence,
-              icon: const Icon(LucideIcons.refreshCw, size: 18),
-              color: MamsColors.sidebarGold,
+              style: TextButton.styleFrom(foregroundColor: MamsColors.sidebarGold),
+              child: const Text('Retry'),
             ),
         ],
       ),
@@ -650,96 +693,115 @@ class _HeroCard extends StatelessWidget {
   }
 }
 
-class _InfoChip extends StatelessWidget {
-  const _InfoChip({required this.icon, required this.text, this.dotColor, this.loading = false});
+/// Icon + text at 75% opacity under the clock ("Today: 8:30 AM – 5:30 PM").
+class _InfoText extends StatelessWidget {
+  const _InfoText({required this.icon, required this.text, this.warn = false});
 
   final IconData icon;
   final String text;
-  final Color? dotColor;
+  final bool warn;
+
+  @override
+  Widget build(BuildContext context) {
+    final color = warn
+        ? const Color(0xFFF2A09D)
+        : MamsColors.sidebarText.withValues(alpha: 0.75);
+    return Row(
+      mainAxisSize: MainAxisSize.min,
+      children: [
+        Icon(icon, size: 16, color: color),
+        const SizedBox(width: 6),
+        Text(text, style: MamsText.body(weight: FontWeight.w400, color: color)),
+      ],
+    );
+  }
+}
+
+/// "Checked in at 8:24 AM [Late]  [Check out]" box inside the hero card.
+class _CheckedBox extends StatelessWidget {
+  const _CheckedBox({required this.label, required this.value, required this.status, this.action});
+
+  final String label;
+  final String value;
+  final String status;
+  final Widget? action;
+
+  @override
+  Widget build(BuildContext context) {
+    return Container(
+      width: double.infinity,
+      padding: const EdgeInsets.all(MamsSpace.lg),
+      decoration: BoxDecoration(
+        color: MamsColors.sidebarRaised.withValues(alpha: 0.7),
+        borderRadius: BorderRadius.circular(MamsRadius.card),
+        border: Border.all(color: MamsColors.sidebarBorder),
+      ),
+      child: Wrap(
+        spacing: MamsSpace.lg,
+        runSpacing: MamsSpace.md,
+        crossAxisAlignment: WrapCrossAlignment.center,
+        alignment: WrapAlignment.spaceBetween,
+        children: [
+          Wrap(
+            spacing: MamsSpace.lg,
+            runSpacing: MamsSpace.sm,
+            crossAxisAlignment: WrapCrossAlignment.center,
+            children: [
+              Column(
+                mainAxisSize: MainAxisSize.min,
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Text(
+                    label,
+                    style: MamsText.body(
+                      size: 12,
+                      weight: FontWeight.w400,
+                      color: MamsColors.sidebarText.withValues(alpha: 0.7),
+                    ),
+                  ),
+                  Text(value, style: MamsText.display(size: 24, color: MamsColors.sidebarStrong)),
+                ],
+              ),
+              StatusPill.fromText(status, onDark: true),
+            ],
+          ),
+          ?action,
+        ],
+      ),
+    );
+  }
+}
+
+/// Outlined button on the dark hero card ("Check out").
+class _OutlineInkButton extends StatelessWidget {
+  const _OutlineInkButton({required this.label, required this.onPressed, this.loading = false});
+
+  final String label;
+  final VoidCallback? onPressed;
   final bool loading;
 
   @override
   Widget build(BuildContext context) {
-    return Container(
-      padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
-      decoration: BoxDecoration(
-        color: MamsColors.sidebarRaised.withValues(alpha: 0.8),
-        borderRadius: BorderRadius.circular(999),
-        border: Border.all(color: MamsColors.sidebarBorder),
+    return OutlinedButton(
+      onPressed: onPressed,
+      style: OutlinedButton.styleFrom(
+        foregroundColor: MamsColors.sidebarText,
+        disabledForegroundColor: MamsColors.sidebarText.withValues(alpha: 0.4),
+        side: const BorderSide(color: MamsColors.sidebarBorder),
+        minimumSize: const Size(0, 40),
+        padding: const EdgeInsets.symmetric(horizontal: MamsSpace.lg),
+        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(MamsRadius.control)),
+        textStyle: MamsText.body(weight: FontWeight.w600),
+      ).copyWith(
+        overlayColor: WidgetStatePropertyAll(MamsColors.sidebar.withValues(alpha: 0.6)),
       ),
-      child: Row(
-        mainAxisSize: MainAxisSize.min,
-        children: [
-          if (loading)
-            const SizedBox(
-              width: 12,
-              height: 12,
-              child: CircularProgressIndicator(strokeWidth: 1.5, color: MamsColors.sidebarGold),
+      child: loading
+          ? const SizedBox(
+              width: 16,
+              height: 16,
+              child: CircularProgressIndicator(strokeWidth: 2, color: MamsColors.sidebarGold),
             )
-          else
-            Icon(icon, size: 13, color: MamsColors.sidebarGold),
-          const SizedBox(width: 6),
-          Text(text, style: MamsText.body(size: 12, weight: FontWeight.w600, color: MamsColors.sidebarText)),
-          if (dotColor != null) ...[
-            const SizedBox(width: 6),
-            Container(
-              width: 6,
-              height: 6,
-              decoration: BoxDecoration(color: dotColor, shape: BoxShape.circle),
-            ),
-          ],
-        ],
-      ),
-    );
-  }
-}
-
-/// Raised dark row inside the hero card, e.g. "Checked in at 8:24 AM".
-class _RaisedRow extends StatelessWidget {
-  const _RaisedRow({required this.icon, required this.title, required this.subtitle, this.trailing});
-
-  final IconData icon;
-  final String title;
-  final String subtitle;
-  final Widget? trailing;
-
-  @override
-  Widget build(BuildContext context) {
-    return Container(
-      padding: const EdgeInsets.all(MamsSpace.lg),
-      decoration: BoxDecoration(
-        color: MamsColors.sidebarRaised,
-        borderRadius: BorderRadius.circular(MamsRadius.card),
-        border: Border.all(color: MamsColors.sidebarBorder),
-      ),
-      child: Row(
-        children: [
-          Container(
-            width: 40,
-            height: 40,
-            decoration: BoxDecoration(
-              gradient: MamsColors.goldGradient,
-              borderRadius: BorderRadius.circular(MamsRadius.control),
-            ),
-            child: Icon(icon, size: 20, color: MamsColors.onGold),
-          ),
-          const SizedBox(width: MamsSpace.md),
-          Expanded(
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                Text(title, style: MamsText.display(size: 16, weight: FontWeight.w600, color: MamsColors.sidebarStrong)),
-                const SizedBox(height: 2),
-                Text(
-                  subtitle,
-                  style: MamsText.body(size: 12, weight: FontWeight.w400, color: MamsColors.sidebarText.withValues(alpha: 0.7)),
-                ),
-              ],
-            ),
-          ),
-          if (trailing != null) ...[const SizedBox(width: MamsSpace.sm), trailing!],
-        ],
-      ),
+          : Text(label),
     );
   }
 }

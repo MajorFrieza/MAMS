@@ -1,11 +1,11 @@
 import 'package:flutter/material.dart';
-import 'package:lucide_icons_flutter/lucide_icons.dart';
 
 import '../models/attendance_record.dart';
 import '../utils/formatters.dart';
 import 'ui/ui.dart';
 
-/// One attendance record: date, in/out times, hours worked and a status pill.
+/// One attendance record, as in the design's "Recent attendance" table:
+/// date · In · Out · status. Narrow screens show only the date and status.
 class AttendanceRow extends StatelessWidget {
   const AttendanceRow(this.record, {super.key});
 
@@ -13,59 +13,36 @@ class AttendanceRow extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final inTime = record.checkInTime ?? '--:--';
-    final outTime = record.checkOutTime ?? '--:--';
-    final worked = workedDuration(record.checkInTime, record.checkOutTime);
-    final muted = MamsText.body(size: 12, weight: FontWeight.w400, color: MamsColors.mutedText);
-
-    return Padding(
-      padding: const EdgeInsets.symmetric(vertical: MamsSpace.md),
-      child: Row(
-        children: [
-          Container(
-            width: 44,
-            padding: const EdgeInsets.symmetric(vertical: 6),
-            decoration: BoxDecoration(
-              color: MamsColors.muted,
-              borderRadius: BorderRadius.circular(MamsRadius.chip),
-            ),
-            child: Column(
-              children: [
-                Text(
-                  weekdayName(record.date.toLocal().weekday).substring(0, 3).toUpperCase(),
-                  style: MamsText.body(size: 10, weight: FontWeight.w600, color: MamsColors.mutedText),
+    final muted = MamsText.body(weight: FontWeight.w400, color: MamsColors.mutedText);
+    final date = Text(
+      formatShortDate(record.date.toLocal()),
+      style: MamsText.body(weight: FontWeight.w500),
+      overflow: TextOverflow.ellipsis,
+    );
+    return LayoutBuilder(
+      builder: (context, constraints) {
+        final wide = constraints.maxWidth >= 480;
+        return Padding(
+          padding: const EdgeInsets.symmetric(vertical: MamsSpace.md),
+          child: Row(
+            children: [
+              Expanded(flex: 12, child: date),
+              if (wide) ...[
+                Expanded(
+                  flex: 10,
+                  child: Text('In · ${trimClock(record.checkInTime)}', style: muted),
                 ),
-                Text('${record.date.toLocal().day}', style: MamsText.display(size: 16)),
-              ],
-            ),
-          ),
-          const SizedBox(width: MamsSpace.md),
-          Expanded(
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                Text(formatDate(record.date.toLocal()), style: MamsText.body(weight: FontWeight.w600)),
-                const SizedBox(height: 2),
-                Row(
-                  children: [
-                    const Icon(LucideIcons.clock, size: 12, color: MamsColors.mutedText),
-                    const SizedBox(width: 4),
-                    Flexible(
-                      child: Text(
-                        '$inTime – $outTime${worked == null ? '' : '  ·  $worked'}',
-                        style: muted,
-                        overflow: TextOverflow.ellipsis,
-                      ),
-                    ),
-                  ],
+                Expanded(
+                  flex: 10,
+                  child: Text('Out · ${trimClock(record.checkOutTime)}', style: muted),
                 ),
               ],
-            ),
+              const SizedBox(width: MamsSpace.md),
+              StatusPill.fromText(record.status),
+            ],
           ),
-          const SizedBox(width: MamsSpace.sm),
-          StatusPill.fromText(record.status),
-        ],
-      ),
+        );
+      },
     );
   }
 }
