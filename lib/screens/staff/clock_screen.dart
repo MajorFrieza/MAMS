@@ -3,8 +3,6 @@ import 'dart:async';
 import 'package:flutter/material.dart';
 import 'package:geolocator/geolocator.dart';
 import 'package:lucide_icons_flutter/lucide_icons.dart';
-import 'package:timezone/data/latest.dart' as tzdata;
-import 'package:timezone/timezone.dart' as tz;
 
 import '../../models/attendance_record.dart';
 import '../../services/attendance_database.dart';
@@ -71,7 +69,6 @@ class _ClockScreenState extends State<ClockScreen> {
   @override
   void initState() {
     super.initState();
-    tzdata.initializeTimeZones();
     _updateDateTime();
     _timer = Timer.periodic(const Duration(seconds: 1), (_) => _updateDateTime());
     _loadTodayAttendance();
@@ -129,8 +126,7 @@ class _ClockScreenState extends State<ClockScreen> {
   }
 
   void _updateDateTime() {
-    final myt = tz.getLocation('Asia/Kuala_Lumpur');
-    final now = tz.TZDateTime.now(myt);
+    final now = malaysiaNow();
     if (!mounted) return;
 
     final dayChanged = now.day != _currentDay;

@@ -72,8 +72,14 @@ class _AdminHomeScreenState extends State<AdminHomeScreen> {
           note: 'No check-in recorded',
         );
       }
+      if (!mounted) return;
       setState(() {
         _staff = staffUsers.values.toList();
+        _absentCount = staffUsers.length;
+        _presentCount = 0;
+        _lateCount = 0;
+        // With no staff there are no listeners to finish loading, so stop here.
+        if (staffUsers.isEmpty) _loading = false;
       });
       _listenToTodayPerStaff(firestore, staffUsers);
     } catch (e) {
@@ -360,7 +366,7 @@ class _AdminHomeScreenState extends State<AdminHomeScreen> {
                           Padding(
                             padding: const EdgeInsets.symmetric(vertical: 8.0),
                             child: Text(
-                              'No staff records found for today.',
+                              'No staff yet. Create staff accounts in the Profile tab.',
                               style: TextStyle(
                                 color: Colors.grey[700],
                                 fontSize: 13,

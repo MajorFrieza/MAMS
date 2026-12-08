@@ -87,10 +87,24 @@ class LocationService {
   }
 
   /// Request location permission explicitly (using permission_handler to avoid geolocator manifest check)
-  Future<bool> requestLocationPermission() async {
-    final status = await ph.Permission.location.request();
-    return status.isGranted;
+  ///
+  /// The clock screen asks from several places at once; Android allows only
+  /// one permission request at a time, so callers share the one in progress.
+  Future<bool> requestLocationPermission() {
+    return _permissionRequest ??= () async {
+      try {
+        if (await ph.Permission.location.isGranted) return true;
+        final status = await ph.Permission.location.request();
+        return status.isGranted;
+      } catch (_) {
+        return false;
+      } finally {
+        _permissionRequest = null;
+      }
+    }();
   }
+
+  Future<bool>? _permissionRequest;
 
   /// Get current position with detailed information
   Future<Position?> getCurrentPosition() async {

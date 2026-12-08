@@ -77,18 +77,25 @@ class _LoginScreenState extends State<LoginScreen> {
         password: _passwordController.text,
       );
 
-      // Fetch role from Firestore users collection if present
-      String resolvedRole = role; // fallback to UI toggle
+      // The role always comes from the profile an admin created, never from
+      // the Staff/Admin toggle. No profile means the account isn't set up
+      // (or the staff member was removed), so don't let them in.
       final userDoc = await _firestore
           .collection('users')
           .doc(credential.user?.uid)
           .get();
-      if (userDoc.exists && userDoc.data() != null) {
-        final data = userDoc.data()!;
-        if (data['role'] is String && (data['role'] as String).isNotEmpty) {
-          resolvedRole = (data['role'] as String).trim();
-        }
+      final storedRole = userDoc.data()?['role'];
+      if (storedRole is! String || storedRole.trim().isEmpty) {
+        await _auth.signOut();
+        if (!mounted) return;
+        ScaffoldMessenger.of(context).showSnackBar(
+          const SnackBar(
+            content: Text('This account is not set up yet. Please check with admin.'),
+          ),
+        );
+        return;
       }
+      final resolvedRole = storedRole.trim();
 
       if (!mounted) return;
       if (resolvedRole.toLowerCase() == 'admin') {
@@ -109,7 +116,10 @@ class _LoginScreenState extends State<LoginScreen> {
         message = 'No internet connection. Please check your network.';
       } else if (e.code == 'invalid-email') {
         message = 'Invalid email/ID format.';
+      } else if (e.code == 'user-disabled') {
+        message = 'This account has been disabled. Please check with admin.';
       }
+      if (!mounted) return;
       ScaffoldMessenger.of(
         context,
       ).showSnackBar(SnackBar(content: Text(message)));

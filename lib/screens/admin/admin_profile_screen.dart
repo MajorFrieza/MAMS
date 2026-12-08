@@ -82,192 +82,109 @@ class _AdminProfileScreenState extends State<AdminProfileScreen> {
   }
 
   void _showCreateStaffDialog() {
-    final nameController = TextEditingController();
-    final staffIdController = TextEditingController();
-    final emailController = TextEditingController();
-    final passwordController = TextEditingController();
-
-    showDialog(
+    showDialog<void>(
       context: context,
-      builder: (ctx) => AlertDialog(
-        title: const Text('Create New Staff Account'),
-        content: SingleChildScrollView(
-          child: Column(
-            mainAxisSize: MainAxisSize.min,
-            crossAxisAlignment: CrossAxisAlignment.start,
-            children: [
-              Text(
-                'Assign Staff ID and password for a new staff member',
-                style: TextStyle(fontSize: 12, color: Colors.grey[600]),
-              ),
-              const SizedBox(height: 16),
-              TextField(
-                controller: nameController,
-                decoration: InputDecoration(
-                  labelText: 'Staff Name',
-                  hintText: 'Enter staff name',
-                  border: OutlineInputBorder(
-                    borderRadius: BorderRadius.circular(8),
-                  ),
-                ),
-              ),
-              const SizedBox(height: 16),
-              TextField(
-                controller: staffIdController,
-                decoration: InputDecoration(
-                  labelText: 'Staff ID',
-                  hintText: 'e.g., 2024001',
-                  border: OutlineInputBorder(
-                    borderRadius: BorderRadius.circular(8),
-                  ),
-                ),
-              ),
-              const SizedBox(height: 16),
-              TextField(
-                controller: emailController,
-                decoration: InputDecoration(
-                  labelText: 'Email',
-                  hintText: 'Enter staff email',
-                  border: OutlineInputBorder(
-                    borderRadius: BorderRadius.circular(8),
-                  ),
-                ),
-              ),
-              const SizedBox(height: 16),
-              TextField(
-                controller: passwordController,
-                obscureText: true,
-                decoration: InputDecoration(
-                  labelText: 'Password',
-                  hintText: 'Enter password',
-                  border: OutlineInputBorder(
-                    borderRadius: BorderRadius.circular(8),
-                  ),
-                ),
-              ),
-            ],
-          ),
-        ),
-        actions: [
-          TextButton(
-            onPressed: () => Navigator.pop(ctx),
-            child: const Text('Cancel'),
-          ),
-          ElevatedButton(
-            style: ElevatedButton.styleFrom(
-              backgroundColor: _brandYellow,
-              foregroundColor: Colors.black,
-            ),
-            onPressed: _creatingStaff
-                ? null
-                : () async {
-                    final name = nameController.text.trim();
-                    final staffId = staffIdController.text.trim();
-                    final email = emailController.text.trim();
-                    final password = passwordController.text;
-
-                    if (name.isEmpty ||
-                        staffId.isEmpty ||
-                        email.isEmpty ||
-                        password.isEmpty) {
-                      ScaffoldMessenger.of(context).showSnackBar(
-                        const SnackBar(content: Text('Please fill all fields')),
-                      );
-                      return;
-                    }
-
-                    setState(() {
-                      _creatingStaff = true;
-                    });
-
-                    Navigator.pop(ctx);
-                    final result = await _createStaffAccount(
-                      name: name,
-                      staffId: staffId,
-                      email: email,
-                      password: password,
-                    );
-                    if (mounted) {
-                      setState(() {
-                        _creatingStaff = false;
-                      });
-                      ScaffoldMessenger.of(
-                        context,
-                      ).showSnackBar(SnackBar(content: Text(result)));
-                    }
-                  },
-            child: _creatingStaff
-                ? const SizedBox(
-                    width: 20,
-                    height: 20,
-                    child: CircularProgressIndicator(strokeWidth: 2),
-                  )
-                : const Text('Create Account'),
-          ),
-        ],
+      builder: (_) => _CreateStaffDialog(
+        onCreate: _createStaffAccount,
+        onDone: (message) {
+          if (!mounted) return;
+          ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(message)));
+        },
       ),
     );
   }
 
-  Future<String> _createStaffAccount({
-    required String name,
-    required String staffId,
-    required String email,
-    required String password,
-  }) async {
+  /// Creates the sign-in account, profile and Staff ID lookup for a new
+  /// staff member. Returns null on success, or a message for the admin.
+  Future<String?> _createStaffAccount(_NewStaff staff) async {
+    if (_creatingStaff) return 'Please wait, another account is being created.';
+    setState(() => _creatingStaff = true);
     FirebaseApp? secondary;
+    User? newUser;
     try {
+      final firestore = FirebaseFirestore.instance;
       // Staff IDs are how people sign in, so each one must be unique.
-      final loginIdRef =
-          FirebaseFirestore.instance.collection('loginIds').doc(staffId);
+      final loginIdRef = firestore.collection('loginIds').doc(staff.staffId);
       if ((await loginIdRef.get()).exists) {
-        return 'Staff ID $staffId is already in use.';
+        return 'Staff ID ${staff.staffId} is already in use.';
       }
 
+      // A second Firebase app creates the account, so the admin stays signed
+      // in on the main one. Clear any copy left over from an earlier failure.
+      for (final app in Firebase.apps.where((a) => a.name == 'staffCreator').toList()) {
+        await app.delete();
+      }
       secondary = await Firebase.initializeApp(
-        name: 'secondary',
+        name: 'staffCreator',
         options: DefaultFirebaseOptions.currentPlatform,
       );
       final auth = FirebaseAuth.instanceFor(app: secondary);
       final cred = await auth.createUserWithEmailAndPassword(
-        email: email,
-        password: password,
+        email: staff.email,
+        password: staff.password,
       );
-      final uid = cred.user?.uid;
-      if (uid == null) {
-        return 'Failed to create user.';
-      }
-
-      // Set displayName on the newly created auth user in the secondary app
+      newUser = cred.user;
+      if (newUser == null) return 'Could not create the account. Please try again.';
       try {
-        if (cred.user != null) {
-          await cred.user!.updateDisplayName(name);
-        }
+        await newUser.updateDisplayName(staff.name);
       } catch (_) {}
 
-      await FirebaseFirestore.instance.collection('users').doc(uid).set({
-        'name': name,
-        'displayName': name,
-        'staffId': staffId,
-        'email': email,
+      // Profile and Staff ID lookup are saved together or not at all.
+      final now = DateTime.now().toIso8601String();
+      final batch = firestore.batch();
+      batch.set(firestore.collection('users').doc(newUser.uid), {
+        'name': staff.name,
+        'displayName': staff.name,
+        'staffId': staff.staffId,
+        'email': staff.email,
         'role': 'staff',
         'status': 'Active',
-        'createdAt': DateTime.now().toIso8601String(),
-        'joinDate': DateTime.now().toIso8601String(),
-        'leaveBalances': {'Annual': 0, 'Compassionate': 0},
-      }, SetOptions(merge: true));
-
-      // Lets the login screen find this email from the Staff ID.
-      await loginIdRef.set({'email': email, 'uid': uid, 'role': 'staff'});
-
-      await auth.signOut();
-      await secondary.delete();
-      return 'Staff account created successfully.';
-    } catch (e) {
-      if (secondary != null) {
-        await secondary.delete();
+        'createdAt': now,
+        'joinDate': now,
+        'leaveBalances': {
+          'Annual': staff.annualDays,
+          'Compassionate': staff.compassionateDays,
+        },
+      });
+      batch.set(loginIdRef, {'email': staff.email, 'uid': newUser.uid, 'role': 'staff'});
+      await batch.commit();
+      newUser = null; // saved; nothing to undo
+      return null;
+    } on FirebaseAuthException catch (e) {
+      switch (e.code) {
+        case 'email-already-in-use':
+          return 'The email ${staff.email} already has an account. If it belonged to a removed '
+              'staff member, delete it in Firebase Console > Authentication, or use another email.';
+        case 'invalid-email':
+          return 'That email address is not valid.';
+        case 'weak-password':
+          return 'The password is too weak. Use at least 6 characters.';
+        case 'network-request-failed':
+          return 'No internet connection. Please try again.';
+        default:
+          return 'Could not create the account (${e.code}).';
       }
-      return 'Error: $e';
+    } on FirebaseException catch (e) {
+      return e.code == 'permission-denied'
+          ? 'The database refused this. Make sure your admin profile has role "admin".'
+          : 'Could not save the staff profile (${e.code}).';
+    } catch (e) {
+      return 'Could not create the account: $e';
+    } finally {
+      // If the profile wasn't saved, remove the half-made sign-in account so
+      // the email can be used again.
+      if (newUser != null) {
+        try {
+          await newUser.delete();
+        } catch (_) {}
+      }
+      if (secondary != null) {
+        try {
+          await FirebaseAuth.instanceFor(app: secondary).signOut();
+          await secondary.delete();
+        } catch (_) {}
+      }
+      if (mounted) setState(() => _creatingStaff = false);
     }
   }
 
@@ -630,8 +547,10 @@ class _AdminProfileScreenState extends State<AdminProfileScreen> {
               _actionButton(
                 label: 'Logout',
                 icon: Icons.logout,
-                onPressed: () {
-                  Navigator.pushReplacementNamed(context, '/');
+                onPressed: () async {
+                  final navigator = Navigator.of(context);
+                  await FirebaseAuth.instance.signOut();
+                  navigator.pushNamedAndRemoveUntil('/', (_) => false);
                 },
                 isDestructive: true,
               ),
@@ -770,4 +689,196 @@ class _StaffOption {
   _StaffOption({required this.uid, required this.staffId, required this.name});
 
   String get displayName => staffId.isNotEmpty ? '$name (ID: $staffId)' : name;
+}
+
+class _NewStaff {
+  const _NewStaff({
+    required this.name,
+    required this.staffId,
+    required this.email,
+    required this.password,
+    required this.annualDays,
+    required this.compassionateDays,
+  });
+
+  final String name;
+  final String staffId;
+  final String email;
+  final String password;
+  final int annualDays;
+  final int compassionateDays;
+}
+
+/// Form for a new staff account. Checks every field before anything is
+/// created, and stays open with the error if creating fails.
+class _CreateStaffDialog extends StatefulWidget {
+  const _CreateStaffDialog({required this.onCreate, required this.onDone});
+
+  final Future<String?> Function(_NewStaff staff) onCreate;
+  final void Function(String message) onDone;
+
+  @override
+  State<_CreateStaffDialog> createState() => _CreateStaffDialogState();
+}
+
+class _CreateStaffDialogState extends State<_CreateStaffDialog> {
+  final _formKey = GlobalKey<FormState>();
+  final _name = TextEditingController();
+  final _staffId = TextEditingController();
+  final _email = TextEditingController();
+  final _password = TextEditingController();
+  final _annual = TextEditingController(text: '8');
+  final _compassionate = TextEditingController(text: '3');
+  bool _busy = false;
+  bool _obscure = true;
+  String? _error;
+
+  // Firestore document IDs can't contain "/" and some other characters, so
+  // Staff IDs are kept to letters, numbers, "-" and "_".
+  static final _idPattern = RegExp(r'^[A-Za-z0-9_-]{1,30}$');
+  static final _emailPattern = RegExp(r'^[^@\s]+@[^@\s]+\.[^@\s]+$');
+
+  @override
+  void dispose() {
+    for (final c in [_name, _staffId, _email, _password, _annual, _compassionate]) {
+      c.dispose();
+    }
+    super.dispose();
+  }
+
+  String? _days(String? v) {
+    final n = int.tryParse((v ?? '').trim());
+    if (n == null || n < 0 || n > 365) return 'Enter 0 to 365';
+    return null;
+  }
+
+  Future<void> _submit() async {
+    if (_busy || !_formKey.currentState!.validate()) return;
+    setState(() {
+      _busy = true;
+      _error = null;
+    });
+    final staff = _NewStaff(
+      name: _name.text.trim(),
+      staffId: _staffId.text.trim(),
+      email: _email.text.trim().toLowerCase(),
+      password: _password.text,
+      annualDays: int.parse(_annual.text.trim()),
+      compassionateDays: int.parse(_compassionate.text.trim()),
+    );
+    final error = await widget.onCreate(staff);
+    if (!mounted) return;
+    if (error == null) {
+      Navigator.of(context).pop();
+      widget.onDone('Account created. ${staff.name} can sign in with Staff ID ${staff.staffId}.');
+    } else {
+      setState(() {
+        _busy = false;
+        _error = error;
+      });
+    }
+  }
+
+  InputDecoration _dec(String label, {String? hint}) =>
+      InputDecoration(labelText: label, hintText: hint);
+
+  @override
+  Widget build(BuildContext context) {
+    return AlertDialog(
+      title: const Text('Create staff account'),
+      content: SingleChildScrollView(
+        child: Form(
+          key: _formKey,
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              TextFormField(
+                controller: _name,
+                enabled: !_busy,
+                textCapitalization: TextCapitalization.words,
+                decoration: _dec('Full name'),
+                validator: (v) => (v ?? '').trim().length < 2 ? 'Enter the staff name' : null,
+              ),
+              const SizedBox(height: 12),
+              TextFormField(
+                controller: _staffId,
+                enabled: !_busy,
+                decoration: _dec('Staff ID', hint: 'e.g. 1001'),
+                validator: (v) => _idPattern.hasMatch((v ?? '').trim())
+                    ? null
+                    : 'Letters, numbers, - or _ only (max 30)',
+              ),
+              const SizedBox(height: 12),
+              TextFormField(
+                controller: _email,
+                enabled: !_busy,
+                keyboardType: TextInputType.emailAddress,
+                decoration: _dec('Email', hint: 'Used for password resets'),
+                validator: (v) =>
+                    _emailPattern.hasMatch((v ?? '').trim()) ? null : 'Enter a valid email',
+              ),
+              const SizedBox(height: 12),
+              TextFormField(
+                controller: _password,
+                enabled: !_busy,
+                obscureText: _obscure,
+                decoration: _dec('Temporary password').copyWith(
+                  suffixIcon: IconButton(
+                    onPressed: () => setState(() => _obscure = !_obscure),
+                    icon: Icon(_obscure ? Icons.visibility_outlined : Icons.visibility_off_outlined),
+                  ),
+                ),
+                validator: (v) => (v ?? '').length < 6 ? 'At least 6 characters' : null,
+              ),
+              const SizedBox(height: 12),
+              Row(
+                children: [
+                  Expanded(
+                    child: TextFormField(
+                      controller: _annual,
+                      enabled: !_busy,
+                      keyboardType: TextInputType.number,
+                      decoration: _dec('Annual leave days'),
+                      validator: _days,
+                    ),
+                  ),
+                  const SizedBox(width: 12),
+                  Expanded(
+                    child: TextFormField(
+                      controller: _compassionate,
+                      enabled: !_busy,
+                      keyboardType: TextInputType.number,
+                      decoration: _dec('Compassionate days'),
+                      validator: _days,
+                    ),
+                  ),
+                ],
+              ),
+              if (_error != null) ...[
+                const SizedBox(height: 12),
+                Text(_error!, style: TextStyle(color: Colors.red[700], fontSize: 13)),
+              ],
+            ],
+          ),
+        ),
+      ),
+      actions: [
+        TextButton(
+          onPressed: _busy ? null : () => Navigator.of(context).pop(),
+          child: const Text('Cancel'),
+        ),
+        ElevatedButton(
+          style: ElevatedButton.styleFrom(
+            backgroundColor: const Color(0xFFFACC15),
+            foregroundColor: Colors.black,
+          ),
+          onPressed: _busy ? null : _submit,
+          child: _busy
+              ? const SizedBox(width: 20, height: 20, child: CircularProgressIndicator(strokeWidth: 2))
+              : const Text('Create account'),
+        ),
+      ],
+    );
+  }
 }

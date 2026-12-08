@@ -7,8 +7,7 @@ import '../../models/attendance_record.dart';
 import '../../services/attendance_database.dart';
 import '../../services/location_service.dart';
 import '../../services/working_hours.dart';
-import 'package:timezone/timezone.dart' as tz;
-import 'package:timezone/data/latest.dart' as tzdata;
+import '../../utils/formatters.dart';
 import '../../widgets/ui/ui.dart';
 
 class FaceRecognitionScreen extends StatefulWidget {
@@ -33,7 +32,6 @@ class _FaceRecognitionScreenState extends State<FaceRecognitionScreen> {
   final FaceRecognitionService _faceRecognitionService =
       FaceRecognitionService();
   final AttendanceDatabase _database = AttendanceDatabase();
-  static bool _tzInitialized = false;
 
   bool _isProcessing = false;
   String _statusMessage = 'Position your face in the frame';
@@ -46,10 +44,6 @@ class _FaceRecognitionScreenState extends State<FaceRecognitionScreen> {
   @override
   void initState() {
     super.initState();
-    if (!_tzInitialized) {
-      tzdata.initializeTimeZones();
-      _tzInitialized = true;
-    }
     _initializeControllerFuture = _initializeCamera();
   }
 
@@ -162,8 +156,7 @@ class _FaceRecognitionScreenState extends State<FaceRecognitionScreen> {
       _isCapturing = false;
 
       // Get current time
-      final myt = tz.getLocation('Asia/Kuala_Lumpur');
-      final nowTz = tz.TZDateTime.now(myt);
+      final nowTz = malaysiaNow();
       final hour12 = nowTz.hour % 12 == 0 ? 12 : nowTz.hour % 12;
       final suffix = nowTz.hour >= 12 ? 'PM' : 'AM';
       final timeString =
@@ -193,7 +186,7 @@ class _FaceRecognitionScreenState extends State<FaceRecognitionScreen> {
       // Determine status based on check-in time and working hours
       String status = 'Present';
       if (widget.attendanceType == 'checkIn') {
-        final now = DateTime.now();
+        final now = malaysiaNow(); // office hours are Malaysian time
         status = WorkingHours.determineStatus(
           checkInTime: now,
           weekday: now.weekday,

@@ -34,6 +34,7 @@ class _LeaveScreenState extends State<LeaveScreen> {
 
   StreamSubscription<QuerySnapshot<Map<String, dynamic>>>? _leaveSub;
   StreamSubscription? _balanceSub; // Real-time balance updates
+  String _staffName = '';
   bool _submitting = false;
   final _reasonController = TextEditingController();
 
@@ -86,23 +87,23 @@ class _LeaveScreenState extends State<LeaveScreen> {
       return;
     }
 
+    if (_submitting) return;
     // Validate balance before submitting
-    final daysRequested = endDate!.difference(startDate!).inDays + 1;
-    final balanceKey = selectedLeaveType!.toLowerCase().contains('annual')
-        ? 'Annual'
-        : 'Compassionate';
-    final currentBalance = leaveBalances[balanceKey] ?? 0;
+    final daysRequested = _dayCount(startDate!, endDate!);
+    final balanceKey = _keyFor(selectedLeaveType);
+    final available = _available(balanceKey);
 
-    if (currentBalance < daysRequested) {
-      if (mounted) {
-        ScaffoldMessenger.of(context).showSnackBar(
-          SnackBar(
-            content: Text(
-              'Insufficient $balanceKey balance. Available: $currentBalance days, Requested: $daysRequested days',
-            ),
+    if (available < daysRequested) {
+      final pendingNote = available < (leaveBalances[balanceKey] ?? 0)
+          ? ' (some days are already in pending requests)'
+          : '';
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(
+          content: Text(
+            'Not enough $balanceKey leave. Available: ${_daysLabel(available)}$pendingNote, requested: ${_daysLabel(daysRequested)}.',
           ),
-        );
-      }
+        ),
+      );
       return;
     }
 
@@ -124,7 +125,9 @@ class _LeaveScreenState extends State<LeaveScreen> {
 
       batch.set(leaveRef, {
         'staffId': user.uid,
-        'staffName': user.displayName ?? user.email ?? user.uid,
+        'staffName': _staffName.isNotEmpty
+            ? _staffName
+            : (user.displayName ?? user.email ?? user.uid),
         'leaveType': selectedLeaveType,
         'startDate': startDate!.toIso8601String(),
         'endDate': endDate!.toIso8601String(),
@@ -170,87 +173,29 @@ class _LeaveScreenState extends State<LeaveScreen> {
     final user = FirebaseAuth.instance.currentUser;
     if (user == null) return;
 
-    try {
-      // load leave balances from user doc; initialize defaults to 1 if not present
-      final userDoc = await FirebaseFirestore.instance
-          .collection('users')
-          .doc(user.uid)
-          .get();
-      if (userDoc.exists) {
-        final data = userDoc.data();
-        if (data != null && data['leaveBalances'] is Map) {
-          final Map balances = data['leaveBalances'];
-          if (mounted) {
-            setState(() {
-              // Reset negative balances to default (1)
-              final annualBalance = (balances['Annual'] as int?) ?? 1;
-              final compassionateBalance =
-                  (balances['Compassionate'] as int?) ?? 1;
-              leaveBalances['Annual'] = annualBalance < 0 ? 1 : annualBalance;
-              leaveBalances['Compassionate'] = compassionateBalance < 0
-                  ? 1
-                  : compassionateBalance;
-            });
-          }
-          // Persist corrected balances if any were negative
-          final annualBalance = (balances['Annual'] as int?) ?? 1;
-          final compassionateBalance = (balances['Compassionate'] as int?) ?? 1;
-          if (annualBalance < 0 || compassionateBalance < 0) {
-            await FirebaseFirestore.instance
-                .collection('users')
-                .doc(user.uid)
-                .set({
-                  'leaveBalances': {
-                    'Annual': annualBalance < 0 ? 1 : annualBalance,
-                    'Compassionate': compassionateBalance < 0
-                        ? 1
-                        : compassionateBalance,
-                  },
-                }, SetOptions(merge: true));
-          }
-        } else {
-          // Initialize default balances if not present
-          if (mounted) {
-            setState(() {
-              leaveBalances = {'Annual': 1, 'Compassionate': 1};
-            });
-          }
-          await FirebaseFirestore.instance.collection('users').doc(user.uid).set({
-            'leaveBalances': {'Annual': 1, 'Compassionate': 1},
-          }, SetOptions(merge: true));
-        }
-      } else {
-        // Create user doc with default balances
-        if (mounted) {
-          setState(() {
-            leaveBalances = {'Annual': 1, 'Compassionate': 1};
-          });
-        }
-        await FirebaseFirestore.instance.collection('users').doc(user.uid).set({
-          'leaveBalances': {'Annual': 1, 'Compassionate': 1},
-        });
-      }
-    } catch (e) {
-      // e.g. the security rules refuse a balance write; balances still load below.
-      debugPrint('Leave balance setup skipped: $e');
-    }
-
-    // Real-time listener for balance updates
+    // Balances are set by the admin (the security rules don't let staff
+    // change them), so this only listens.
     _balanceSub = FirebaseFirestore.instance
         .collection('users')
         .doc(user.uid)
         .snapshots()
         .listen((doc) {
-          if (mounted) {
-            final balances = (doc.data()?['leaveBalances'] as Map?) ?? {};
-            setState(() {
-              leaveBalances = {
-                'Annual': (balances['Annual'] as int?) ?? 1,
-                'Compassionate': (balances['Compassionate'] as int?) ?? 1,
-              };
-            });
+          if (!mounted) return;
+          final data = doc.data() ?? const {};
+          final balances = (data['leaveBalances'] as Map?) ?? const {};
+          int read(String key) {
+            final n = (balances[key] as num?)?.toInt() ?? 0;
+            return n < 0 ? 0 : n;
           }
-        });
+
+          setState(() {
+            _staffName = (data['name'] ?? data['displayName'] ?? '').toString();
+            leaveBalances = {
+              'Annual': read('Annual'),
+              'Compassionate': read('Compassionate'),
+            };
+          });
+        }, onError: (Object e) => debugPrint('Leave balance listener: $e'));
 
     // subscribe to leaveRequests collection for this user
     _leaveSub = FirebaseFirestore.instance
@@ -296,10 +241,13 @@ class _LeaveScreenState extends State<LeaveScreen> {
                       ? formatDateRange(startDate, endDate)
                       : '${startDateStr ?? ''} - ${endDateStr ?? ''}',
                   'days': (startDate != null && endDate != null)
-                      ? _daysLabel(endDate.difference(startDate).inDays + 1)
+                      ? _daysLabel(_dayCount(startDate, endDate))
                       : '',
                   'leaveType': m['leaveType'] ?? '',
                   'status': m['status'] ?? '',
+                  'dayCount': (startDate != null && endDate != null)
+                      ? _dayCount(startDate, endDate)
+                      : 0,
                   'appliedDate': formatApplied(m['appliedDate'] ?? ''),
                   'ref': d.reference,
                   'attachmentId': m['attachmentId'],
@@ -313,7 +261,7 @@ class _LeaveScreenState extends State<LeaveScreen> {
               }).toList();
             });
           }
-        });
+        }, onError: (Object e) => debugPrint('Leave history listener: $e'));
   }
 
   @override
@@ -335,8 +283,31 @@ class _LeaveScreenState extends State<LeaveScreen> {
 
   static String _daysLabel(int n) => '$n day${n == 1 ? '' : 's'}';
 
+  /// Calendar days from start to end, both included.
+  static int _dayCount(DateTime start, DateTime end) =>
+      DateTime(end.year, end.month, end.day)
+          .difference(DateTime(start.year, start.month, start.day))
+          .inDays +
+      1;
+
   int? get _daysRequested =>
-      (startDate != null && endDate != null) ? endDate!.difference(startDate!).inDays + 1 : null;
+      (startDate != null && endDate != null) ? _dayCount(startDate!, endDate!) : null;
+
+  static String _keyFor(String? leaveType) =>
+      (leaveType ?? '').toLowerCase().contains('compassionate') ? 'Compassionate' : 'Annual';
+
+  /// Balance minus days already asked for in requests still waiting for a
+  /// decision, so several pending requests can't add up to more than is left.
+  int _available(String key) {
+    var pending = 0;
+    for (final l in leaveHistory) {
+      if (l['status'] == 'Pending' && _keyFor(l['leaveType']?.toString()) == key) {
+        pending += (l['dayCount'] as int?) ?? 0;
+      }
+    }
+    final left = (leaveBalances[key] ?? 0) - pending;
+    return left < 0 ? 0 : left;
+  }
 
   Future<void> _pickStart() async {
     final now = DateTime.now();
@@ -430,8 +401,8 @@ class _LeaveScreenState extends State<LeaveScreen> {
 
   Widget _formPanel() {
     final days = _daysRequested;
-    final balanceKey = (selectedLeaveType ?? '').toLowerCase().contains('annual') ? 'Annual' : 'Compassionate';
-    final balance = leaveBalances[balanceKey] ?? 0;
+    final balanceKey = _keyFor(selectedLeaveType);
+    final balance = _available(balanceKey);
     final overBalance = selectedLeaveType != null && days != null && days > balance;
 
     return MamsPanel(

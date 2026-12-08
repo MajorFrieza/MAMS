@@ -23,6 +23,15 @@ service cloud.firestore {
       return signedIn() && request.auth.uid == uid;
     }
 
+    // The signed-in person owns this data AND has a profile an admin created.
+    // Anyone can make a Firebase sign-in account with the public app key, and
+    // a deleted staff member's sign-in account still exists, so owning the
+    // uid alone isn't enough to write attendance or leave.
+    function isMember(uid) {
+      return isOwner(uid)
+        && exists(/databases/$(database)/documents/users/$(uid));
+    }
+
     function isAdmin() {
       return signedIn()
         && exists(/databases/$(database)/documents/users/$(request.auth.uid))
@@ -49,17 +58,18 @@ service cloud.firestore {
       // Admins create staff accounts. Staff never create or delete their own doc.
       allow create, delete: if isAdmin();
 
-      // Staff may update their own doc, but not their role, IDs or email.
-      // Leave balances can only be set once (first sign-in defaults); after
-      // that only an admin changes them.
+      // Staff may update their own doc, but not their role, IDs, email,
+      // status or leave balances. Only an admin changes those.
       allow update: if isAdmin() || (
         isOwner(uid)
-        && unchanged(['role', 'staffId', 'adminId', 'email', 'status'])
-        && (!('leaveBalances' in resource.data) || unchanged(['leaveBalances']))
+        && unchanged(['role', 'staffId', 'adminId', 'adminID', 'email', 'status', 'leaveBalances'])
       );
 
+      // Staff record their own check-ins; only an admin can delete a record.
       match /attendance/{recordId} {
-        allow read, write: if isOwner(uid) || isAdmin();
+        allow read: if isOwner(uid) || isAdmin();
+        allow create, update: if isMember(uid) || isAdmin();
+        allow delete: if isAdmin();
       }
 
       match /leaveRequests/{requestId} {
@@ -68,20 +78,21 @@ service cloud.firestore {
 
         // Staff submit requests as Pending.
         allow create: if isAdmin() || (
-          isOwner(uid) && request.resource.data.status == 'Pending'
+          isMember(uid) && request.resource.data.status == 'Pending'
         );
 
-        // Staff can update their own request (attachment upload status,
-        // marking a decision as read) but can't approve or reject it.
+        // After submitting, staff can only mark a decision as read. They
+        // can't approve it, or change the dates after it was approved.
         allow update: if isAdmin() || (
-          isOwner(uid) && unchanged(['status', 'adminComment', 'approvedDate'])
+          isMember(uid)
+          && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['isRead'])
         );
 
         // Attachment files (stored as bytes; the project has no Cloud Storage).
         // Staff add them when submitting; they can't be edited afterwards.
         match /attachments/{attachmentId} {
           allow read: if isOwner(uid) || isAdmin();
-          allow create: if isOwner(uid)
+          allow create: if isMember(uid)
             && request.resource.data.data is bytes
             && request.resource.data.data.size() <= 950000
             && request.resource.data.contentType in ['application/pdf', 'image/jpeg', 'image/png'];

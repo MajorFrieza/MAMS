@@ -70,3 +70,10 @@ String timeAgo(DateTime then) {
   final weeks = (diff.inDays / 7).floor();
   return '$weeks week${weeks > 1 ? 's' : ''} ago';
 }
+
+/// Current time in Malaysia (UTC+8; Malaysia has no daylight saving).
+///
+/// Used instead of the timezone package, whose full database took long
+/// enough to load on the UI thread that Android showed "isn't responding".
+/// The result's fields (hour, day...) are Malaysian wall-clock values.
+DateTime malaysiaNow() => DateTime.now().toUtc().add(const Duration(hours: 8));

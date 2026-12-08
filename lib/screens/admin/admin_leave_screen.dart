@@ -29,6 +29,7 @@ class _AdminLeaveScreenState extends State<AdminLeaveScreen> {
   int _approvedCount = 0;
   int _rejectedCount = 0;
   StreamSubscription? _leaveRequestsSub;
+  String? _leaveError;
 
   void _onNavTap(int index) {
     if (index == _currentIndex) return;
@@ -78,11 +79,13 @@ class _AdminLeaveScreenState extends State<AdminLeaveScreen> {
             ),
           )
           .toList();
+      if (!mounted) return;
       setState(() {
         _staffOptions = options;
         _loadingStaff = false;
       });
     } catch (e) {
+      if (!mounted) return;
       setState(() {
         _loadingStaff = false;
         _staffError = 'Failed to load staff';
@@ -188,9 +191,9 @@ class _AdminLeaveScreenState extends State<AdminLeaveScreen> {
               const SizedBox(height: 16),
               TextField(
                 controller: daysController,
-                keyboardType: TextInputType.number,
+                keyboardType: const TextInputType.numberWithOptions(signed: true),
                 decoration: InputDecoration(
-                  hintText: 'Enter number of days to add',
+                  hintText: 'Days to add (e.g. 5, or -2 to remove)',
                   border: OutlineInputBorder(
                     borderRadius: BorderRadius.circular(8),
                   ),
@@ -230,8 +233,18 @@ class _AdminLeaveScreenState extends State<AdminLeaveScreen> {
                 return;
               }
 
+              final days = int.tryParse(daysController.text.trim());
+              if (days == null || days == 0 || days.abs() > 365) {
+                ScaffoldMessenger.of(context).showSnackBar(
+                  const SnackBar(
+                    content: Text('Enter a whole number of days (use a minus sign to remove days)'),
+                  ),
+                );
+                return;
+              }
+              Navigator.of(ctx).pop();
+
               try {
-                final days = int.parse(daysController.text);
                 final staffRef = FirebaseFirestore.instance
                     .collection('users')
                     .doc(selectedStaffId!);
@@ -251,21 +264,21 @@ class _AdminLeaveScreenState extends State<AdminLeaveScreen> {
                       final currentBalances =
                           (staffDoc.data()?['leaveBalances'] as Map?) ?? {};
                       final currentDays =
-                          (currentBalances[selectedLeaveType] as int?) ?? 0;
+                          (currentBalances[selectedLeaveType] as num?)?.toInt() ?? 0;
+                      final newDays = (currentDays + days) < 0 ? 0 : currentDays + days;
 
                       await staffRef.set({
                         'leaveBalances': {
                           ...currentBalances,
-                          selectedLeaveType!: currentDays + days,
+                          selectedLeaveType!: newDays,
                         },
                       }, SetOptions(merge: true));
 
                       if (mounted) {
-                        Navigator.of(context).pop();
                         ScaffoldMessenger.of(context).showSnackBar(
                           SnackBar(
                             content: Text(
-                              'Added $days $selectedLeaveType days for ${selectedStaff?.displayName ?? selectedStaffId}',
+                              '${selectedStaff?.displayName ?? selectedStaffId}: $selectedLeaveType leave is now $newDays day${newDays == 1 ? '' : 's'}',
                             ),
                           ),
                         );
@@ -299,31 +312,23 @@ class _AdminLeaveScreenState extends State<AdminLeaveScreen> {
         .listen((snapshot) {
           if (mounted) {
             setState(() {
+              _leaveError = null;
               _allLeaveRequests = snapshot.docs.map((doc) {
                 final data = doc.data();
                 final startDate = data['startDate'] as String? ?? '';
                 final endDate = data['endDate'] as String? ?? '';
-                int days = 0;
-                try {
-                  if (startDate.isNotEmpty && endDate.isNotEmpty) {
-                    final start = DateTime.parse(startDate);
-                    final end = DateTime.parse(endDate);
-                    days = end.difference(start).inDays + 1;
-                  }
-                } catch (e) {
-                  days = 0;
-                }
+                final days = _leaveDays(startDate, endDate);
 
                 return {
                   'docId': doc.id,
                   'staffId': doc.reference.parent.parent?.id ?? 'Unknown',
-                  'staffName': data['staffName'] ?? 'Unknown',
-                  'status': data['status'] ?? 'Pending',
-                  'leaveType': data['leaveType'] ?? '',
+                  'staffName': (data['staffName'] ?? 'Unknown').toString(),
+                  'status': (data['status'] ?? 'Pending').toString(),
+                  'leaveType': (data['leaveType'] ?? '').toString(),
                   'startDate': startDate,
                   'endDate': endDate,
                   'days': days,
-                  'appliedDate': data['appliedDate'] ?? '',
+                  'appliedDate': (data['appliedDate'] ?? '').toString(),
                   'reason': data['reason'] ?? '',
                   'ref': doc.reference,
                   'attachmentId': data['attachmentId'],
@@ -331,6 +336,13 @@ class _AdminLeaveScreenState extends State<AdminLeaveScreen> {
                   'attachmentName': data['attachmentName'],
                 };
               }).toList();
+              // Newest first; pending requests at the top.
+              _allLeaveRequests.sort((a, b) {
+                final pa = a['status'] == 'Pending' ? 0 : 1;
+                final pb = b['status'] == 'Pending' ? 0 : 1;
+                if (pa != pb) return pa - pb;
+                return '${b['appliedDate']}'.compareTo('${a['appliedDate']}');
+              });
 
               // Count by status
               _pendingCount = _allLeaveRequests
@@ -344,95 +356,88 @@ class _AdminLeaveScreenState extends State<AdminLeaveScreen> {
                   .length;
             });
           }
+        }, onError: (Object e) {
+          if (mounted) setState(() => _leaveError = 'Could not load leave requests: $e');
         });
   }
 
+  /// Requests being approved or rejected right now, so a double tap can't
+  /// run the same decision twice.
+  final Set<String> _deciding = {};
+
   Future<void> _updateLeaveStatus(
-    String staffId,
+    String staffUid,
     String docId,
     String newStatus,
   ) async {
+    final key = '$staffUid/$docId';
+    if (!_deciding.add(key)) return;
+    final messenger = ScaffoldMessenger.of(context);
     try {
-      // Fetch the leave request to know days and type
-      final docRef = FirebaseFirestore.instance
-          .collection('users')
-          .doc(staffId)
-          .collection('leaveRequests')
-          .doc(docId);
-      final docSnap = await docRef.get();
-      if (!docSnap.exists) {
-        if (mounted) {
-          ScaffoldMessenger.of(context).showSnackBar(
-            const SnackBar(content: Text('Leave request not found')),
+      final firestore = FirebaseFirestore.instance;
+      final userRef = firestore.collection('users').doc(staffUid);
+      final leaveRef = userRef.collection('leaveRequests').doc(docId);
+
+      // Status change and balance deduction happen together or not at all,
+      // and only if the request is still pending.
+      final message = await firestore.runTransaction<String>((txn) async {
+        final leaveSnap = await txn.get(leaveRef);
+        final userSnap = await txn.get(userRef);
+        final data = leaveSnap.data();
+        if (data == null) return 'Leave request not found.';
+        if ((data['status'] ?? 'Pending') != 'Pending') {
+          return 'This request was already ${data['status']}.';
+        }
+
+        final now = DateTime.now().toIso8601String();
+        final update = <String, dynamic>{
+          'status': newStatus,
+          'updatedAt': now,
+          'isRead': false,
+        };
+
+        if (newStatus == 'Approved') {
+          final days = _leaveDays(data['startDate'], data['endDate']);
+          final balanceKey = _balanceKey(data['leaveType']);
+          final balances = Map<String, dynamic>.from(
+            (userSnap.data()?['leaveBalances'] as Map?) ?? const {},
           );
+          final current = (balances[balanceKey] as num?)?.toInt() ?? 0;
+          if (days > current) {
+            return 'Not enough $balanceKey leave: ${_staffNameOf(data)} has $current '
+                'day${current == 1 ? '' : 's'} left but asked for $days. Add balance first or reject.';
+          }
+          update['approvedDate'] = now;
+          balances[balanceKey] = current - days;
+          txn.update(userRef, {'leaveBalances': balances});
         }
-        return;
-      }
-
-      final data = docSnap.data() as Map<String, dynamic>;
-      final startDateStr = data['startDate'] as String? ?? '';
-      final endDateStr = data['endDate'] as String? ?? '';
-      final leaveType = (data['leaveType'] as String? ?? '').toLowerCase();
-
-      int days = 0;
-      try {
-        if (startDateStr.isNotEmpty && endDateStr.isNotEmpty) {
-          final start = DateTime.parse(startDateStr);
-          final end = DateTime.parse(endDateStr);
-          days = end.difference(start).inDays + 1;
-        }
-      } catch (_) {
-        days = 0;
-      }
-
-      await FirebaseFirestore.instance
-          .collection('users')
-          .doc(staffId)
-          .collection('leaveRequests')
-          .doc(docId)
-          .update({
-            'status': newStatus,
-            'updatedAt': DateTime.now().toIso8601String(),
-          });
-
-      // If approved, decrement the user's leave balance
-      if (newStatus.toLowerCase() == 'approved' && days > 0) {
-        final balanceKey = leaveType.contains('annual')
-            ? 'Annual'
-            : leaveType.contains('compassionate')
-            ? 'Compassionate'
-            : 'Annual';
-        final userRef = FirebaseFirestore.instance
-            .collection('users')
-            .doc(staffId);
-        await FirebaseFirestore.instance.runTransaction((txn) async {
-          final snap = await txn.get(userRef);
-          final data = snap.data() ?? {};
-          final balances = (data['leaveBalances'] as Map?) ?? {};
-          final current = (balances[balanceKey] as int?) ?? 0;
-          final updated = current - days;
-          txn.update(userRef, {
-            'leaveBalances': {
-              ...balances,
-              balanceKey: updated < 0 ? 0 : updated,
-            },
-          });
-        });
-      }
-
-      if (mounted) {
-        ScaffoldMessenger.of(
-          context,
-        ).showSnackBar(SnackBar(content: Text('Leave request $newStatus')));
-      }
+        txn.update(leaveRef, update);
+        return 'Leave request $newStatus.';
+      });
+      messenger.showSnackBar(SnackBar(content: Text(message)));
     } catch (e) {
-      if (mounted) {
-        ScaffoldMessenger.of(
-          context,
-        ).showSnackBar(SnackBar(content: Text('Error: $e')));
-      }
+      messenger.showSnackBar(SnackBar(content: Text('Could not update the request: $e')));
+    } finally {
+      _deciding.remove(key);
     }
   }
+
+  static int _leaveDays(dynamic start, dynamic end) {
+    final s = DateTime.tryParse('${start ?? ''}');
+    final e = DateTime.tryParse('${end ?? ''}');
+    if (s == null || e == null) return 0;
+    final days = DateTime(e.year, e.month, e.day)
+            .difference(DateTime(s.year, s.month, s.day))
+            .inDays +
+        1;
+    return days < 0 ? 0 : days;
+  }
+
+  static String _balanceKey(dynamic leaveType) =>
+      '${leaveType ?? ''}'.toLowerCase().contains('compassionate') ? 'Compassionate' : 'Annual';
+
+  static String _staffNameOf(Map<String, dynamic> data) =>
+      (data['staffName'] ?? 'This staff member').toString();
 
   @override
   void dispose() {
@@ -533,7 +538,11 @@ class _AdminLeaveScreenState extends State<AdminLeaveScreen> {
 
                   return GestureDetector(
                     onTap: isAdd
-                        ? _showAddLeaveBalanceDialog
+                        ? () async {
+                            // Reload so staff created since opening this tab appear.
+                            await _loadStaff();
+                            if (mounted) _showAddLeaveBalanceDialog();
+                          }
                         : statusFilter != null
                         ? () {
                             setState(() {
@@ -604,6 +613,10 @@ class _AdminLeaveScreenState extends State<AdminLeaveScreen> {
                       ],
                     ),
                     const SizedBox(height: 16),
+                    if (_leaveError != null)
+                      Text(_leaveError!, style: TextStyle(color: Colors.red[700], fontSize: 13))
+                    else if (_allLeaveRequests.isEmpty)
+                      Text('No leave requests yet.', style: TextStyle(color: Colors.grey[700], fontSize: 13)),
                     ListView.separated(
                       shrinkWrap: true,
                       physics: const NeverScrollableScrollPhysics(),
