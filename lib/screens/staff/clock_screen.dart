@@ -59,8 +59,9 @@ class _ClockScreenState extends State<ClockScreen> {
   //tok location rumah apiz
   //static const double _officeLat = 1.5902946383440368;
   //static const double _officeLng = 110.41580373862368;
-  static const double _officeLat = 1.5902946383440368;
-  static const double _officeLng = 110.41580373862368;
+  // Active location: Mtech office.
+  static const double _officeLat = 1.606466;
+  static const double _officeLng = 110.342264;
   static const double _allowedRadiusMeters = 150;
   static const String _officeName = 'KSoft HQ';
   bool _dayComplete = false;
