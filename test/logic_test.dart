@@ -1,5 +1,6 @@
 import 'package:flutter_test/flutter_test.dart';
 import 'package:mams/models/attendance_record.dart';
+import 'package:mams/services/attendance_database.dart';
 import 'package:mams/services/demo_data.dart';
 import 'package:mams/services/working_hours.dart';
 import 'package:mams/utils/formatters.dart';
@@ -136,6 +137,26 @@ void main() {
       final r = AttendanceRecord.fromMap({'status': 'Present', 'faceSkipped': true}, 'id');
       expect(r.faceSkipped, isTrue);
       expect(AttendanceRecord.fromMap({'status': 'Present'}, 'id').faceSkipped, isFalse);
+    });
+  });
+
+  group("finding a day's record", () {
+    test('a new check-in looks in its own day, not the day before', () {
+      // Midnight 9 Dec in Malaysia is 16:00 UTC on 8 Dec; a new check-in
+      // carries that moment as a UTC date.
+      final midnight = DateTime.utc(2026, 12, 8, 16);
+      final day = dayWindow(midnight);
+      final yesterday = DateTime.utc(2026, 12, 7, 16);
+      bool contains(DateTime t) => !t.isBefore(day.start) && t.isBefore(day.end);
+      expect(contains(midnight), isTrue);
+      expect(contains(yesterday), isFalse);
+      expect(contains(midnight.add(const Duration(hours: 23, minutes: 59))), isTrue);
+      expect(contains(midnight.add(const Duration(days: 1))), isFalse);
+    });
+
+    test('the same window whether the date is UTC or local', () {
+      final utc = DateTime.utc(2026, 12, 8, 16);
+      expect(dayWindow(utc.toLocal()).start.isAtSameMomentAs(dayWindow(utc).start), isTrue);
     });
   });
 }

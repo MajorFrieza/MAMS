@@ -8,6 +8,7 @@ import 'package:lucide_icons_flutter/lucide_icons.dart';
 import '../../config/app_config.dart';
 import '../../models/attendance_record.dart';
 import '../../services/attendance_database.dart';
+import '../../services/face_recognition_service.dart';
 import '../../services/leave_notifications.dart';
 import '../../services/location_service.dart';
 import '../../services/session.dart';
@@ -65,6 +66,9 @@ class _ClockScreenState extends State<ClockScreen> {
     // alone reads the location.
     if (!kIsWeb) _loadCurrentLocation();
     _refreshGeofence();
+    // Start downloading the browser's face detector now, so the scan is
+    // ready by the time staff tap Check in.
+    FaceRecognitionService.warmUp();
   }
 
   Future<void> _loadTodayAttendance() async {
@@ -183,7 +187,9 @@ class _ClockScreenState extends State<ClockScreen> {
     if (_dayComplete || _starting) return false;
     setState(() => _starting = true);
     try {
-      await _refreshGeofence();
+      // Reuse the range check from the last minute: asking GPS again can
+      // take many seconds indoors.
+      await _refreshGeofence(maxAge: LocationService.reuseFor);
       if (!_geoAllowed) return false;
 
       // Request location permission before checking in/out
@@ -240,7 +246,7 @@ class _ClockScreenState extends State<ClockScreen> {
     _loadSummary();
   }
 
-  Future<void> _refreshGeofence() async {
+  Future<void> _refreshGeofence({Duration maxAge = Duration.zero}) async {
     // The public demo can be tried from anywhere.
     if (Session.isDemo) {
       setState(() {
@@ -255,7 +261,7 @@ class _ClockScreenState extends State<ClockScreen> {
       _geoMessage = 'Checking location...';
     });
     try {
-      final pos = await LocationService.instance.getCurrentPosition();
+      final pos = await LocationService.instance.getCurrentPosition(maxAge: maxAge);
       if (pos == null) {
         if (!mounted) return;
         setState(() {

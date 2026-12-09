@@ -81,7 +81,7 @@ class LocationService {
 
   /// Get a human-readable address for the current location (requests permission if needed)
   Future<String?> getCurrentAddressString() async {
-    final pos = await getCurrentPosition();
+    final pos = await getCurrentPosition(maxAge: reuseFor);
     if (pos == null) return null;
     final addr = await getAddressFromPosition(pos);
     if (addr != null && addr.isNotEmpty) return addr;
@@ -117,8 +117,28 @@ class LocationService {
 
   Future<bool>? _permissionRequest;
 
+  /// The latest reading and when this app received it (see [getCurrentPosition]).
+  Position? _last;
+  DateTime _lastAt = DateTime.fromMillisecondsSinceEpoch(0);
+
+  /// How long a reading is reused during one check-in.
+  static const reuseFor = Duration(minutes: 1);
+
   /// Get current position with detailed information
-  Future<Position?> getCurrentPosition() async {
+  ///
+  /// With [maxAge], a reading taken by this app within that time is reused
+  /// instead of asking GPS again. Each precise reading can take 5-20 seconds
+  /// indoors (especially on iPhone), and one check-in needs the location
+  /// several times: the office range check, then saving the record.
+  Future<Position?> getCurrentPosition({
+    Duration maxAge = Duration.zero,
+  }) async {
+    final last = _last;
+    if (last != null &&
+        maxAge > Duration.zero &&
+        DateTime.now().difference(_lastAt) <= maxAge) {
+      return last;
+    }
     try {
       final hasPermission = await requestLocationPermission();
       if (!hasPermission) {
@@ -141,14 +161,18 @@ class LocationService {
         if (kIsWeb) return null; // Browsers have no last known position.
         // No fresh fix in time (common indoors). Use the last known position
         // only if it is recent; an old one could be from somewhere else.
-        final last = await Geolocator.getLastKnownPosition();
-        if (last != null &&
-            DateTime.now().difference(last.timestamp) <
+        final known = await Geolocator.getLastKnownPosition();
+        if (known != null &&
+            DateTime.now().difference(known.timestamp) <
                 const Duration(minutes: 2)) {
-          position = last;
+          position = known;
         }
       }
 
+      if (position != null) {
+        _last = position;
+        _lastAt = DateTime.now();
+      }
       return position;
     } catch (e) {
       return null;

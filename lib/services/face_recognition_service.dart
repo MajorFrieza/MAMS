@@ -25,6 +25,12 @@ class FaceRecognitionService {
 
   FaceDetector? _faceDetector;
 
+  /// Starts loading the browser's detector in the background. Safe to call
+  /// any time; failures are ignored here and reported when the scan opens.
+  static void warmUp() {
+    if (kIsWeb) preloadWebFaceDetector().catchError((_) {});
+  }
+
   /// Loads the detector. In the browser this downloads it the first time
   /// (cached afterwards) and throws if that fails, e.g. with no internet.
   Future<void> prepare() async {

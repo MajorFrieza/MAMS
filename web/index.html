@@ -95,6 +95,9 @@
             img.src = url;
             return img.decode().then(function () {
               return d.detect(img).detections.length;
+            }).finally(function () {
+              // Each scan takes a new picture; free it once checked.
+              URL.revokeObjectURL(url);
             });
           });
         }

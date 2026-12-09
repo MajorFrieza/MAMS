@@ -9,6 +9,7 @@ import '../../services/face_recognition_service.dart';
 import '../../models/attendance_record.dart';
 import '../../services/attendance_database.dart';
 import '../../services/location_service.dart';
+import '../../services/session.dart';
 import '../../services/working_hours.dart';
 import '../../utils/formatters.dart';
 import '../../widgets/ui/ui.dart';
@@ -68,6 +69,9 @@ class _FaceRecognitionScreenState extends State<FaceRecognitionScreen> {
 
   /// Saving without a face scan, after the staff member chose to.
   bool _skipping = false;
+
+  /// The picture the face was found in, saved with the record.
+  String? _facePicture;
 
   @override
   void initState() {
@@ -167,6 +171,7 @@ class _FaceRecognitionScreenState extends State<FaceRecognitionScreen> {
           image.path,
         );
         _scanErrors = 0;
+        if (faceDetected) _facePicture = image.path;
 
         if (mounted) {
           final looking = _lookingSince;
@@ -209,19 +214,11 @@ class _FaceRecognitionScreenState extends State<FaceRecognitionScreen> {
     });
 
     try {
-      String facePath = 'not-checked';
-      if (!skipped) {
-        // Wait for any in-flight capture to finish
-        while (_isCapturing) {
-          await Future.delayed(const Duration(milliseconds: 100));
-        }
-        _isCapturing = true;
-        final image = await _cameraController!.takePicture();
-        _isCapturing = false;
-        // In the browser the picture is a temporary blob URL; record where
-        // the check-in came from instead.
-        facePath = kIsWeb ? 'web' : image.path;
-      }
+      // In the browser the picture is a temporary blob URL; record where the
+      // check-in came from instead.
+      final facePath = skipped
+          ? 'not-checked'
+          : (kIsWeb ? 'web' : (_facePicture ?? 'scanned'));
 
       final nowTz = malaysiaNow(); // office hours are Malaysian time
       final hour12 = nowTz.hour % 12 == 0 ? 12 : nowTz.hour % 12;
@@ -237,7 +234,13 @@ class _FaceRecognitionScreenState extends State<FaceRecognitionScreen> {
       ).toUtc();
 
       // Store both coordinates and a readable address when possible.
-      final pos = await LocationService.instance.getCurrentPosition();
+      // The office range check just read the location; reuse it. The demo
+      // has no range check, so it doesn't ask for the location at all.
+      final pos = Session.isDemo
+          ? null
+          : await LocationService.instance.getCurrentPosition(
+              maxAge: LocationService.reuseFor,
+            );
       String? coords;
       String? addr;
       if (pos != null) {

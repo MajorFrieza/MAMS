@@ -29,17 +29,12 @@ class AttendanceDatabase {
     try {
       final collection = _getAttendanceCollection();
 
-      // Check if record for the same day already exists using a range
-      final startOfDay = DateTime(
-        record.date.year,
-        record.date.month,
-        record.date.day,
-      );
-      final endOfDay = startOfDay.add(const Duration(days: 1));
+      // Check if a record for the same day already exists.
+      final day = dayWindow(record.date);
 
       final querySnapshot = await collection
-          .where('date', isGreaterThanOrEqualTo: Timestamp.fromDate(startOfDay))
-          .where('date', isLessThan: Timestamp.fromDate(endOfDay))
+          .where('date', isGreaterThanOrEqualTo: Timestamp.fromDate(day.start))
+          .where('date', isLessThan: Timestamp.fromDate(day.end))
           .limit(1)
           .get();
 
@@ -321,3 +316,11 @@ class AttendanceStats {
         'absent: $absentCount, late: $lateCount, percentage: ${attendancePercentage.toStringAsFixed(1)}%)';
   }
 }
+
+/// The 24 hours starting at [midnight], the moment a record's day begins (its
+/// `date`). Works on the moment itself: reading the calendar fields of a UTC
+/// date gave the day before in Malaysia, so a new check-in overwrote
+/// yesterday's record.
+({DateTime start, DateTime end}) dayWindow(DateTime midnight) =>
+    (start: midnight, end: midnight.add(const Duration(days: 1)));
+
