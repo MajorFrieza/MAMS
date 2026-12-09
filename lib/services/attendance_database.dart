@@ -63,6 +63,10 @@ class AttendanceDatabase {
         if (record.locationAddress != null) {
           updateMap['locationAddress'] = record.locationAddress;
         }
+        // Only ever added; the rules don't let staff remove it.
+        if (record.faceSkipped) {
+          updateMap['faceSkipped'] = true;
+        }
         updateMap['updatedAt'] = FieldValue.serverTimestamp();
 
         await collection.doc(docId).update(updateMap);

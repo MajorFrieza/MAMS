@@ -1,4 +1,5 @@
 import 'package:flutter_test/flutter_test.dart';
+import 'package:mams/models/attendance_record.dart';
 import 'package:mams/services/demo_data.dart';
 import 'package:mams/services/working_hours.dart';
 import 'package:mams/utils/formatters.dart';
@@ -78,6 +79,63 @@ void main() {
         }
       }
       expect(present, greaterThan(80)); // Most days are attended.
+    });
+  });
+
+  group('check-in record', () {
+    final day = DateTime.utc(2026, 12, 8, 16);
+    AttendanceRecord scan({
+      AttendanceRecord? existing,
+      required bool isCheckIn,
+      bool skipped = false,
+      String time = '08:10 AM',
+      String status = 'Present',
+    }) =>
+        AttendanceRecord.afterScan(
+          existing: existing,
+          isCheckIn: isCheckIn,
+          date: day,
+          time: time,
+          status: status,
+          facePath: skipped ? 'not-checked' : 'web',
+          faceSkipped: skipped,
+          address: 'Main office',
+        );
+
+    test('a check-in starts the day with its time and status', () {
+      final r = scan(isCheckIn: true, status: 'Late', time: '08:45 AM');
+      expect(r.checkInTime, '08:45 AM');
+      expect(r.checkOutTime, isNull);
+      expect(r.status, 'Late');
+      expect(r.faceSkipped, isFalse);
+      expect(r.toMap().containsKey('faceSkipped'), isFalse);
+    });
+
+    test('a check-out keeps the check-in time and status', () {
+      final checkIn = scan(isCheckIn: true, status: 'Late', time: '08:45 AM');
+      final r = scan(existing: checkIn, isCheckIn: false, time: '05:31 PM');
+      expect(r.checkInTime, '08:45 AM');
+      expect(r.checkOutTime, '05:31 PM');
+      expect(r.status, 'Late');
+    });
+
+    test('a skipped scan tags the record for the admin', () {
+      final r = scan(isCheckIn: true, skipped: true);
+      expect(r.faceSkipped, isTrue);
+      expect(r.toMap()['faceSkipped'], isTrue);
+      expect(r.faceImagePath, 'not-checked');
+    });
+
+    test('the tag stays when a later scan works', () {
+      final checkIn = scan(isCheckIn: true, skipped: true);
+      final r = scan(existing: checkIn, isCheckIn: false, time: '05:31 PM');
+      expect(r.faceSkipped, isTrue);
+    });
+
+    test('the tag is read back from the database', () {
+      final r = AttendanceRecord.fromMap({'status': 'Present', 'faceSkipped': true}, 'id');
+      expect(r.faceSkipped, isTrue);
+      expect(AttendanceRecord.fromMap({'status': 'Present'}, 'id').faceSkipped, isFalse);
     });
   });
 }

@@ -16,6 +16,7 @@ The app is built with Flutter and runs on Android and in the browser from one co
 
 - Sign in with a Staff ID and password. The role comes from the profile an admin created, never from the sign-in screen.
 - Check in and out with a face scan. The camera opens in a popup and confirms by itself once it sees a face.
+- Never stuck: if the phone's camera or face scan doesn't work, the popup says what to do in plain words. If trying again still fails, staff can check in without the scan; the admin sees it marked "face not checked".
 - Check-in only works within 150 m of the office, using the phone's GPS. The check allows for the phone's reported GPS accuracy, up to 50 m.
 - Check-ins after 8:30 AM (Malaysian time) are marked Late. Hours are Monday to Friday 8:30 AM – 5:30 PM, Saturday 8:30 AM – 12:30 PM, and closed on Sunday.
 - See this month's days present and late check-ins, the last week's notifications, and recent attendance, with the full history one tap away.
@@ -29,13 +30,14 @@ The app is built with Flutter and runs on Android and in the browser from one co
 - Watch today's attendance live: who is present, late, on leave or absent, with a chart for the week.
 - Approve or reject leave. Approving takes the days off the staff member's balance in the same step, and only if the request is still pending and the balance covers it.
 - Open any attachment, including PDFs, in the app.
+- See which check-ins had no face scan ("face not checked" in Today's check-ins).
 - Mark or correct a staff member's attendance by hand (for a broken phone or camera), for today or up to 90 days back. Records entered by hand are flagged with who marked them.
 - Add staff accounts, edit names, departments and leave balances, send password reset emails, and remove staff with all their records.
 
 ### Across the app
 
 - One layout for phones, tablets and desktop browsers: a floating tab bar on phones, and a sidebar with two-column pages on wider screens.
-- In the browser, the Clock in page shows everything except the check-in button. Checking in needs the phone's camera and GPS, so the page asks staff to use the app on their phone.
+- Check-in also works in the browser, including on iPhone with the site added to the Home Screen. It uses the browser's camera and location, with the same face scan and office range check as the Android app.
 - A public demo with its own sample staff, kept apart from real staff by the database rules.
 
 ## Screenshots
@@ -91,14 +93,14 @@ To see the leave flow from both sides, open the demo in two browser windows (one
 2. Sign in as the demo admin in the other window and approve or reject it in **Approvals**.
 3. Back in the staff window, see the decision in the bell's notifications and the new balance.
 
-The demo accounts are shared, so other visitors may see your test requests. The demo admin only sees the six demo staff and can't add, reset or remove accounts. Face check-in needs the Android app; in the browser the demo shows the rest.
+The demo accounts are shared, so other visitors may see your test requests. The demo admin only sees the six demo staff and can't add, reset or remove accounts. The demo skips the office location check, so you can try the face scan from anywhere: allow the camera when the browser asks.
 
 ## Technology stack
 
 - **App:** Flutter 3.35 and Dart, for Android and the web
 - **Accounts:** Firebase Authentication (email and password, signed in with a Staff ID)
 - **Data:** Cloud Firestore, with live listeners for attendance, leave and staff
-- **Face check-in:** camera and Google ML Kit face detection
+- **Face check-in:** camera, with Google ML Kit face detection in the Android app and Google MediaPipe in the browser
 - **Location:** geolocator and geocoding
 - **Attachments:** file_picker, image (resizing) and printing (PDF viewer)
 - **Design:** Material 3 with Space Grotesk and Manrope, bundled with the app, and Lucide icons
@@ -157,6 +159,8 @@ firebase deploy --only firestore:rules,firestore:indexes --project mams-3c84e
 - **Attachments stored in Firestore:** Without Cloud Storage, each file is kept as bytes in its own document, at most about 900 KB. Photos are resized on the phone first, and the request and its file are written in one batch.
 - **A demo that is safe to make public:** Demo profiles and their records carry `demo: true`. The rules treat the demo admin as a different role: it can only query and change demo records, and can't create, reset or remove accounts. Real staff can't mark their data as demo, and demo staff can't unmark it.
 - **A demo that stays current without a server:** When a demo account signs in, the app fills in that month's missing attendance, keeps two leave requests waiting, and tops up used-up balances (`lib/services/demo_data.dart`). Records are generated from the staff member and the date, so every visitor sees the same history, and only the first visitor of the day writes.
+- **A fallback that can't be abused quietly:** Checking in without a face scan still needs the office range check, and tags the record `faceSkipped`. The rules let staff add that tag but never remove it, so the admin always sees it.
+- **Face detection in the browser:** The browser version uses Google MediaPipe's face detector, which runs on the phone itself; no picture leaves the device. Its files are served with the app (`web/mediapipe`) rather than from a public CDN, which was slow from Malaysia, and load only when the face scan opens.
 - **Malaysian time without a timezone library:** Office hours and lateness use `malaysiaNow()` (UTC+8). Loading full timezone data blocked the UI thread on start-up and froze the app on some phones.
 - **Safe web routing:** On the web, anyone can type a deep link or reload a page. Each console checks who is signed in and their role before showing anything, and sends everyone else back to sign-in.
 

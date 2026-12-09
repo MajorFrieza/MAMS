@@ -62,6 +62,45 @@
       setTimeout(function () { el.remove(); }, 300);
     });
   </script>
+  <script>
+    // Face detection for check-in in the browser (Google MediaPipe, runs on
+    // the device). The files are served with the app (web/mediapipe) and
+    // loaded only when the face scan opens, then cached by the browser.
+    (function () {
+      var BASE = new URL('mediapipe', document.baseURI).href;
+      var MODEL = BASE + '/blaze_face_short_range.tflite';
+      var loading = null;
+
+      function detector() {
+        if (!loading) {
+          loading = import(BASE + '/vision_bundle.mjs').then(function (vision) {
+            return vision.FilesetResolver.forVisionTasks(BASE + '/wasm').then(function (files) {
+              return vision.FaceDetector.createFromOptions(files, {
+                baseOptions: { modelAssetPath: MODEL, delegate: 'CPU' },
+                runningMode: 'IMAGE',
+                minDetectionConfidence: 0.6
+              });
+            });
+          }).catch(function (e) { loading = null; throw e; });
+        }
+        return loading;
+      }
+
+      window.mamsFace = {
+        preload: function () { return detector().then(function () { return true; }); },
+        // Number of faces in the picture at the given URL (a blob: URL).
+        count: function (url) {
+          return detector().then(function (d) {
+            var img = new Image();
+            img.src = url;
+            return img.decode().then(function () {
+              return d.detect(img).detections.length;
+            });
+          });
+        }
+      };
+    })();
+  </script>
   <script src="flutter_bootstrap.js" async></script>
 </body>
 </html>

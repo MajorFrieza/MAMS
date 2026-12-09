@@ -8,7 +8,7 @@
 //
 // It uses the Firebase CLI's own sign-in, so no service-account key is
 // needed or stored. Safe to run again: it resets the demo profiles, balances
-// and leave history, and keeps attendance. Daily attendance and waiting
+// and leave history, and keeps attendance (removing any day recorded twice). Daily attendance and waiting
 // leave requests are filled in by the app itself (lib/services/demo_data.dart).
 // Never touches real staff: everything it writes is under demo profiles.
 
@@ -104,6 +104,39 @@ async function deleteLeaveHistory(uid) {
   }
 }
 
+// Removes repeated attendance for the same Malaysian day (from visitors
+// filling in the demo at the same moment, or from another time zone), keeping
+// the most complete record, dated at Malaysian midnight like the app writes.
+async function removeDuplicateAttendance(uid) {
+  const list = await api('GET', `${DB}/users/${uid}/attendance?pageSize=300`).catch(() => ({}));
+  const MY = 8 * 3600 * 1000;
+  const byDay = new Map();
+  for (const doc of list.documents ?? []) {
+    const ts = doc.fields?.date?.timestampValue;
+    if (!ts) continue;
+    const day = new Date(Date.parse(ts) + MY).toISOString().slice(0, 10);
+    if (!byDay.has(day)) byDay.set(day, []);
+    byDay.get(day).push(doc);
+  }
+  let removed = 0;
+  for (const [day, docs] of byDay) {
+    const midnight = new Date(Date.parse(`${day}T00:00:00Z`) - MY).toISOString().replace('.000Z', 'Z');
+    const score = (d) => (d.fields?.checkOutTime?.stringValue ? 2 : 0) + (d.name.includes('/demo-') ? 1 : 0);
+    docs.sort((a, b) => score(b) - score(a));
+    for (const extra of docs.slice(1)) {
+      await api('DELETE', `https://firestore.googleapis.com/v1/${extra.name}`);
+      removed++;
+    }
+    const keep = docs[0];
+    if (Date.parse(keep.fields.date.timestampValue) !== Date.parse(midnight)) {
+      await api('PATCH', `https://firestore.googleapis.com/v1/${keep.name}?updateMask.fieldPaths=date`,
+        { fields: { date: { timestampValue: midnight } } });
+      removed++;
+    }
+  }
+  return removed;
+}
+
 // Local time without a zone, the way the app writes dates ("2026-12-08T00:00:00.000").
 const pad = (n, w = 2) => String(n).padStart(w, '0');
 const iso = (d) => `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}T`
@@ -171,5 +204,9 @@ async function leave(uid, staffName, id, { type, start, end, reason, status, app
     reason: 'Funeral of my grandfather.', status: 'Approved', applied: daysFromNow(-16),
   });
   console.log('leave     history reset');
+
+  let removed = 0;
+  for (const uid of [aina.uid, ...SAMPLE_STAFF.map((s) => s.uid)]) removed += await removeDuplicateAttendance(uid);
+  console.log(`attendance ${removed} repeated or misdated day(s) fixed`);
   console.log(`\nDone. Demo password for both accounts: ${PASSWORD}`);
 })().catch((e) => { console.error(e.message || e); process.exit(1); });

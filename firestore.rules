@@ -108,6 +108,8 @@ service cloud.firestore {
 
       // Staff record their own check-ins; only an admin can delete a record.
       // Only an admin can mark a record as entered by hand (manual, markedBy).
+      // A check-in without a face scan (faceSkipped) stays tagged: staff can
+      // add the tag but never remove it.
       match /attendance/{recordId} {
         allow read: if isOwner(uid) || isAdmin() || demoAdminOn(uid);
         allow create: if isAdmin() || (
@@ -118,7 +120,10 @@ service cloud.firestore {
           demoAdminOn(uid) && request.resource.data.demo == true
         );
         allow update: if isAdmin() || (
-          isMember(uid) && unchanged(['manual', 'markedBy', 'markedByName', 'demo'])
+          isMember(uid)
+          && unchanged(['manual', 'markedBy', 'markedByName', 'demo'])
+          && !(resource.data.get('faceSkipped', false) == true
+               && request.resource.data.get('faceSkipped', false) != true)
         ) || (
           demoAdminOn(uid) && request.resource.data.demo == true
         );

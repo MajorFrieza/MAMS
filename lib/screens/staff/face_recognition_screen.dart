@@ -1,5 +1,6 @@
 import 'dart:ui' show ImageFilter;
 
+import 'package:flutter/foundation.dart' show kIsWeb;
 import 'package:flutter/material.dart';
 import 'package:camera/camera.dart';
 import 'package:lucide_icons_flutter/lucide_icons.dart';
@@ -27,21 +28,46 @@ class FaceRecognitionScreen extends StatefulWidget {
 }
 
 class _FaceRecognitionScreenState extends State<FaceRecognitionScreen> {
-  // Null until the camera is set up (stays null if permission is denied).
+  // Null until the camera is set up (stays null if it can't open).
   CameraController? _cameraController;
-  String? _cameraError;
   Future<void> _initializeControllerFuture = Future.value();
   final FaceRecognitionService _faceRecognitionService =
       FaceRecognitionService();
   final AttendanceDatabase _database = AttendanceDatabase();
 
   bool _isProcessing = false;
-  String _statusMessage = 'Position your face in the frame';
   bool _faceDetected = false;
   bool _processingComplete = false;
   bool _isSuccess = false;
+  bool _saveFailed = false;
   bool _isDisposed = false;
   bool _isCapturing = false; // Prevent concurrent camera captures
+
+  /// The browser downloads its face detector the first time (cached after),
+  /// so the camera shows first and scanning starts once this is true.
+  bool _detectorReady = !kIsWeb;
+
+  /// Why the scan can't run on this phone right now, shown instead of the
+  /// camera. Null while everything works.
+  String? _problem;
+
+  /// The problem is a camera permission the phone's Settings can fix.
+  bool _permissionProblem = false;
+
+  /// How many times the scan has failed to start. After a failed retry, staff
+  /// can check in without a face scan so they are never stuck.
+  int _failures = 0;
+
+  /// Detector errors in a row; a few mean it doesn't work on this phone.
+  int _scanErrors = 0;
+  static const _maxScanErrors = 4;
+
+  /// When scanning started without finding a face, for the lighting tip.
+  DateTime? _lookingSince;
+  bool _showTip = false;
+
+  /// Saving without a face scan, after the staff member chose to.
+  bool _skipping = false;
 
   @override
   void initState() {
@@ -49,15 +75,28 @@ class _FaceRecognitionScreenState extends State<FaceRecognitionScreen> {
     _initializeControllerFuture = _initializeCamera();
   }
 
+  void _fail(String message, {bool permission = false}) {
+    if (!mounted) return;
+    setState(() {
+      _problem = message;
+      _permissionProblem = permission;
+      _failures++;
+    });
+  }
+
   Future<void> _initializeCamera() async {
+    // Load the browser's face detector while the camera starts.
+    final detectorReady = _faceRecognitionService.prepare();
     try {
-      // Request camera permission at runtime
-      final status = await Permission.camera.request();
+      // The browser asks for the camera itself when it opens.
+      final status = kIsWeb
+          ? PermissionStatus.granted
+          : await Permission.camera.request();
       if (!status.isGranted) {
-        if (mounted) {
-          setState(() => _cameraError =
-              'Camera permission is required to check in. Allow camera access in Settings and try again.');
-        }
+        _fail(
+          'MAMS needs your camera to check you in. Allow camera access in Settings, then try again.',
+          permission: true,
+        );
         return;
       }
       final cameras = await availableCameras();
@@ -74,23 +113,37 @@ class _FaceRecognitionScreenState extends State<FaceRecognitionScreen> {
       _cameraController = controller;
 
       _initializeControllerFuture = controller.initialize();
-
-      if (mounted) {
-        setState(() {});
-        // Start monitoring for faces
-        _monitorFaceDetection();
-      }
+      if (mounted) setState(() {}); // Show the camera while the detector loads.
+      await _initializeControllerFuture;
     } catch (e) {
-      if (mounted) {
-        setState(() => _cameraError = 'Could not access the camera.');
-      }
+      _fail(
+        kIsWeb
+            ? 'Could not open the camera. Allow camera access for this site in your browser, then try again.'
+            : 'Could not open the camera. Close other apps using it, then try again.',
+      );
+      return;
+    }
+
+    try {
+      await detectorReady;
+    } catch (_) {
+      _fail(
+        'Could not load the face scan. Check your internet connection, then try again.',
+      );
+      return;
+    }
+
+    if (mounted) {
+      setState(() => _detectorReady = true);
+      _lookingSince = DateTime.now();
+      _monitorFaceDetection();
     }
   }
 
   void _monitorFaceDetection() {
     if (_isDisposed) return;
-    Future.delayed(Duration(milliseconds: 500), () async {
-      if (_isDisposed) return;
+    Future.delayed(const Duration(milliseconds: 500), () async {
+      if (_isDisposed || _problem != null) return;
 
       final controller = _cameraController;
       if (controller == null) return;
@@ -101,9 +154,7 @@ class _FaceRecognitionScreenState extends State<FaceRecognitionScreen> {
 
       // Skip if a capture is already in progress
       if (_isCapturing) {
-        if (!_processingComplete) {
-          _monitorFaceDetection();
-        }
+        if (!_processingComplete) _monitorFaceDetection();
         return;
       }
 
@@ -115,62 +166,69 @@ class _FaceRecognitionScreenState extends State<FaceRecognitionScreen> {
         final faceDetected = await _faceRecognitionService.isFaceDetected(
           image.path,
         );
+        _scanErrors = 0;
 
         if (mounted) {
+          final looking = _lookingSince;
           setState(() {
             _faceDetected = faceDetected;
-            _statusMessage = faceDetected
-                ? 'Face detected.'
-                : 'Position your face in the frame';
+            _showTip =
+                !faceDetected &&
+                looking != null &&
+                DateTime.now().difference(looking) >
+                    const Duration(seconds: 15);
           });
           // Like the design: no confirm button, the scan finishes by itself
           // as soon as a face is in the frame.
           if (faceDetected && !_isProcessing && !_processingComplete) {
-            _processFaceRecognition();
+            _save(skipped: false);
             return;
           }
         }
-
-        // Continue monitoring
-        if (!_processingComplete) {
-          _monitorFaceDetection();
-        }
       } catch (e) {
         _isCapturing = false;
-        if (!_processingComplete && !_isDisposed) {
-          _monitorFaceDetection();
+        if (++_scanErrors >= _maxScanErrors) {
+          _fail('The face scan isn\'t working on this phone right now.');
+          return;
         }
       }
+      if (!_processingComplete && !_isDisposed) _monitorFaceDetection();
     });
   }
 
-  Future<void> _processFaceRecognition() async {
-    if (_isProcessing || !_faceDetected) return;
-
+  /// Saves today's check-in or check-out: after a face is found, or without a
+  /// scan when [skipped] (tagged for the admin).
+  Future<void> _save({required bool skipped}) async {
+    if (_isProcessing) return;
     setState(() {
       _isProcessing = true;
       _processingComplete = true; // stop monitoring further captures
-      _statusMessage = 'Saving your attendance...';
+      _saveFailed = false;
+      _skipping = skipped;
+      if (skipped) _problem = null;
     });
 
     try {
-      // Wait for any in-flight capture to finish
-      while (_isCapturing) {
-        await Future.delayed(const Duration(milliseconds: 100));
+      String facePath = 'not-checked';
+      if (!skipped) {
+        // Wait for any in-flight capture to finish
+        while (_isCapturing) {
+          await Future.delayed(const Duration(milliseconds: 100));
+        }
+        _isCapturing = true;
+        final image = await _cameraController!.takePicture();
+        _isCapturing = false;
+        // In the browser the picture is a temporary blob URL; record where
+        // the check-in came from instead.
+        facePath = kIsWeb ? 'web' : image.path;
       }
-      _isCapturing = true;
 
-      final image = await _cameraController!.takePicture();
-      _isCapturing = false;
-
-      // Get current time
-      final nowTz = malaysiaNow();
+      final nowTz = malaysiaNow(); // office hours are Malaysian time
       final hour12 = nowTz.hour % 12 == 0 ? 12 : nowTz.hour % 12;
-      final suffix = nowTz.hour >= 12 ? 'PM' : 'AM';
       final timeString =
-          "${hour12.toString().padLeft(2, '0')}:${nowTz.minute.toString().padLeft(2, '0')} $suffix";
+          "${hour12.toString().padLeft(2, '0')}:${nowTz.minute.toString().padLeft(2, '0')} ${nowTz.hour >= 12 ? 'PM' : 'AM'}";
 
-      // Normalize date to midnight using device-local time (matches queries in AttendanceDatabase)
+      // Midnight in device-local time (matches queries in AttendanceDatabase)
       final nowLocal = DateTime.now().toLocal();
       final dateAtMidnight = DateTime(
         nowLocal.year,
@@ -178,8 +236,7 @@ class _FaceRecognitionScreenState extends State<FaceRecognitionScreen> {
         nowLocal.day,
       ).toUtc();
 
-      // Create or update attendance record
-      // Fetch position and address when possible to store both coords and readable address
+      // Store both coordinates and a readable address when possible.
       final pos = await LocationService.instance.getCurrentPosition();
       String? coords;
       String? addr;
@@ -189,85 +246,62 @@ class _FaceRecognitionScreenState extends State<FaceRecognitionScreen> {
         addr = await LocationService.instance.getAddressFromPosition(pos);
       }
 
-      var todayAttendance = await _database.getTodayAttendance();
-
-      // Determine status based on check-in time and working hours
-      String status = 'Present';
-      if (widget.attendanceType == 'checkIn') {
-        final now = malaysiaNow(); // office hours are Malaysian time
-        status = WorkingHours.determineStatus(
-          checkInTime: now,
-          weekday: now.weekday,
-        );
-      }
-
-      if (todayAttendance == null) {
-        // New record
-        todayAttendance = AttendanceRecord(
-          date: dateAtMidnight,
-          checkInTime: widget.attendanceType == 'checkIn' ? timeString : null,
-          checkOutTime: widget.attendanceType == 'checkOut' ? timeString : null,
-          status: status,
-          faceImagePath: image.path,
-          locationCoords: coords,
-          locationAddress: addr ?? widget.location,
-        );
-      } else {
-        // Update existing record
-        if (widget.attendanceType == 'checkIn') {
-          todayAttendance = AttendanceRecord(
-            id: todayAttendance.id,
-            date: todayAttendance.date,
-            checkInTime: timeString,
-            checkOutTime: null,
-            status: todayAttendance.status,
-            faceImagePath: image.path,
-            locationCoords: coords ?? todayAttendance.locationCoords,
-            locationAddress: addr ?? widget.location,
-          );
-        } else {
-          todayAttendance = AttendanceRecord(
-            id: todayAttendance.id,
-            date: todayAttendance.date,
-            checkInTime: todayAttendance.checkInTime,
-            checkOutTime: timeString,
-            status: todayAttendance.status,
-            faceImagePath: image.path,
-            locationCoords: coords ?? todayAttendance.locationCoords,
-            locationAddress: addr ?? widget.location,
-          );
-        }
-      }
-
-      // Save to database
-      await _database.insertAttendance(todayAttendance);
+      final record = AttendanceRecord.afterScan(
+        existing: await _database.getTodayAttendance(),
+        isCheckIn: _isCheckIn,
+        date: dateAtMidnight,
+        time: timeString,
+        status: _isCheckIn
+            ? WorkingHours.determineStatus(
+                checkInTime: nowTz,
+                weekday: nowTz.weekday,
+              )
+            : 'Present',
+        facePath: facePath,
+        faceSkipped: skipped,
+        coords: coords,
+        address: addr ?? widget.location,
+      );
+      await _database.insertAttendance(record);
 
       if (!mounted) return;
       setState(() {
         _isProcessing = false;
-        _processingComplete = true;
         _isSuccess = true;
-        _statusMessage =
-            '${widget.attendanceType == 'checkIn' ? 'Check In' : 'Check Out'} Successful!';
       });
 
-      // Auto close after 2 seconds
-      Future.delayed(Duration(seconds: 2), () {
-        if (mounted) {
-          Navigator.pop(context, true);
-        }
+      // Close by itself after 2 seconds
+      Future.delayed(const Duration(seconds: 2), () {
+        if (mounted) Navigator.pop(context, true);
       });
     } catch (e) {
       _isCapturing = false;
       if (!mounted) return;
       setState(() {
         _isProcessing = false;
-        _processingComplete = false; // show the buttons again so they can retry
+        _processingComplete = false;
         _faceDetected = false;
-        _statusMessage = 'Could not save. Please try again. ($e)';
+        _saveFailed = true;
       });
-      _monitorFaceDetection();
+      if (skipped) {
+        _fail(
+          'Could not save. Check your internet connection, then try again.',
+        );
+      } else {
+        _monitorFaceDetection(); // try again with the next face found
+      }
     }
+  }
+
+  void _retryCamera() {
+    _cameraController?.dispose();
+    _cameraController = null;
+    setState(() {
+      _problem = null;
+      _scanErrors = 0;
+      _showTip = false;
+      _initializeControllerFuture = _initializeCamera();
+    });
   }
 
   @override
@@ -294,7 +328,9 @@ class _FaceRecognitionScreenState extends State<FaceRecognitionScreen> {
                 onTap: _isProcessing ? null : () => Navigator.pop(context),
                 child: BackdropFilter(
                   filter: ImageFilter.blur(sigmaX: 4, sigmaY: 4),
-                  child: ColoredBox(color: MamsColors.sidebar.withValues(alpha: 0.8)),
+                  child: ColoredBox(
+                    color: MamsColors.sidebar.withValues(alpha: 0.8),
+                  ),
                 ),
               ),
             ),
@@ -307,7 +343,7 @@ class _FaceRecognitionScreenState extends State<FaceRecognitionScreen> {
                     child: InkSurface(
                       radius: MamsRadius.hero,
                       padding: const EdgeInsets.all(MamsSpace.xxl),
-                      child: _cameraError != null ? _errorView() : _scanView(),
+                      child: _problem != null ? _problemView() : _scanView(),
                     ),
                   ),
                 ),
@@ -329,31 +365,78 @@ class _FaceRecognitionScreenState extends State<FaceRecognitionScreen> {
         color: MamsColors.sidebarText,
         style: IconButton.styleFrom(
           minimumSize: const Size(32, 32),
-          shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(MamsRadius.chip)),
+          shape: RoundedRectangleBorder(
+            borderRadius: BorderRadius.circular(MamsRadius.chip),
+          ),
         ),
       ),
     );
   }
 
-  Widget _errorView() {
+  /// Shown when the scan can't run: one obvious "Try again", and after a
+  /// failed retry, a way to check in anyway.
+  Widget _problemView() {
+    final action = _isCheckIn ? 'Check in' : 'Check out';
+    final muted = MamsColors.sidebarText.withValues(alpha: 0.7);
     return Column(
       mainAxisSize: MainAxisSize.min,
       children: [
         _closeButton(),
-        const Icon(LucideIcons.cameraOff, size: 40, color: MamsColors.sidebarGold),
+        const Icon(
+          LucideIcons.cameraOff,
+          size: 40,
+          color: MamsColors.sidebarGold,
+        ),
         const SizedBox(height: MamsSpace.lg),
         Text(
-          _cameraError!,
+          _problem!,
           textAlign: TextAlign.center,
-          style: MamsText.body(size: 14, weight: FontWeight.w400, color: MamsColors.sidebarText),
+          style: MamsText.body(
+            size: 14,
+            weight: FontWeight.w400,
+            color: MamsColors.sidebarText,
+          ),
         ),
         const SizedBox(height: MamsSpace.xxl),
         GoldButton(
-          label: 'Open settings',
-          icon: LucideIcons.settings,
+          label: 'Try again',
+          icon: LucideIcons.rotateCw,
           expand: true,
-          onPressed: () => openAppSettings(),
+          onPressed: _retryCamera,
         ),
+        if (_permissionProblem && !kIsWeb)
+          TextButton(
+            onPressed: () => openAppSettings(),
+            style: TextButton.styleFrom(
+              foregroundColor: MamsColors.sidebarGold,
+            ),
+            child: const Text('Open settings'),
+          ),
+        if (_failures >= 2) ...[
+          const SizedBox(height: MamsSpace.md),
+          SizedBox(
+            width: double.infinity,
+            child: OutlinedButton(
+              onPressed: () => _save(skipped: true),
+              style: OutlinedButton.styleFrom(
+                foregroundColor: MamsColors.sidebarStrong,
+                side: const BorderSide(color: MamsColors.sidebarBorder),
+                padding: const EdgeInsets.symmetric(vertical: 14),
+              ),
+              child: Text('$action without face scan'),
+            ),
+          ),
+          const SizedBox(height: MamsSpace.sm),
+          Text(
+            'Your admin will see that this ${_isCheckIn ? 'check-in' : 'check-out'} had no face scan.',
+            textAlign: TextAlign.center,
+            style: MamsText.body(
+              size: 12,
+              weight: FontWeight.w400,
+              color: muted,
+            ),
+          ),
+        ],
       ],
     );
   }
@@ -365,13 +448,22 @@ class _FaceRecognitionScreenState extends State<FaceRecognitionScreen> {
       title = _isCheckIn ? 'Checked in' : 'Checked out';
       subtitle = _isCheckIn ? 'Have a good day at work.' : 'See you tomorrow!';
     } else if (_isProcessing) {
-      title = 'Scanning your face…';
+      title = _skipping ? 'Saving…' : 'Face found';
       subtitle = 'Saving your ${_isCheckIn ? 'check-in' : 'check-out'}…';
-    } else if (_statusMessage.startsWith('Could not save')) {
+    } else if (_saveFailed) {
       title = 'Could not save';
-      subtitle = 'Hold still, we\'ll try again. Check your internet connection.';
+      subtitle =
+          'Hold still, we\'ll try again. Check your internet connection.';
+    } else if (!_detectorReady) {
+      title = 'Getting ready…';
+      subtitle =
+          'Loading the face scan. The first time can take a few seconds.';
+    } else if (_showTip) {
+      title = 'Looking for your face…';
+      subtitle =
+          'Face a light, hold the phone at eye level and fill the frame with your face.';
     } else {
-      title = _faceDetected ? 'Scanning your face…' : 'Looking for your face…';
+      title = _faceDetected ? 'Face found' : 'Looking for your face…';
       subtitle = 'Hold still and look at the camera.';
     }
     return Column(
@@ -384,7 +476,11 @@ class _FaceRecognitionScreenState extends State<FaceRecognitionScreen> {
         Text(
           title,
           textAlign: TextAlign.center,
-          style: MamsText.display(size: 18, weight: FontWeight.w600, color: MamsColors.sidebarStrong),
+          style: MamsText.display(
+            size: 18,
+            weight: FontWeight.w600,
+            color: MamsColors.sidebarStrong,
+          ),
         ),
         const SizedBox(height: 4),
         Text(
@@ -419,13 +515,17 @@ class _FaceRecognitionScreenState extends State<FaceRecognitionScreen> {
         future: _initializeControllerFuture,
         builder: (context, snapshot) {
           final controller = _cameraController;
-          final ready = snapshot.connectionState == ConnectionState.done &&
+          final ready =
+              snapshot.connectionState == ConnectionState.done &&
               controller != null &&
               controller.value.isInitialized;
           return Stack(
             fit: StackFit.expand,
             children: [
-              if (ready)
+              if (ready && kIsWeb)
+                // The browser's video already fills and mirrors itself.
+                SizedBox.expand(child: controller.buildPreview())
+              else if (ready)
                 FittedBox(
                   fit: BoxFit.cover,
                   child: SizedBox(
@@ -458,7 +558,11 @@ class _FaceRecognitionScreenState extends State<FaceRecognitionScreen> {
                 ColoredBox(
                   color: MamsColors.sidebar.withValues(alpha: 0.7),
                   child: const Center(
-                    child: Icon(LucideIcons.circleCheck, size: 72, color: MamsColors.success),
+                    child: Icon(
+                      LucideIcons.circleCheck,
+                      size: 72,
+                      color: MamsColors.success,
+                    ),
                   ),
                 ),
             ],
@@ -502,12 +606,16 @@ class _ScanLine extends StatefulWidget {
   State<_ScanLine> createState() => _ScanLineState();
 }
 
-class _ScanLineState extends State<_ScanLine> with SingleTickerProviderStateMixin {
+class _ScanLineState extends State<_ScanLine>
+    with SingleTickerProviderStateMixin {
   late final AnimationController _c = AnimationController(
     vsync: this,
     duration: const Duration(milliseconds: 1200),
   )..repeat(reverse: true);
-  late final Animation<double> _t = CurvedAnimation(parent: _c, curve: Curves.easeInOut);
+  late final Animation<double> _t = CurvedAnimation(
+    parent: _c,
+    curve: Curves.easeInOut,
+  );
 
   @override
   void dispose() {
@@ -534,7 +642,10 @@ class _ScanLineState extends State<_ScanLine> with SingleTickerProviderStateMixi
                 ],
               ),
               boxShadow: [
-                BoxShadow(color: MamsColors.sidebarGold.withValues(alpha: 0.6), blurRadius: 12),
+                BoxShadow(
+                  color: MamsColors.sidebarGold.withValues(alpha: 0.6),
+                  blurRadius: 12,
+                ),
               ],
             ),
           ),

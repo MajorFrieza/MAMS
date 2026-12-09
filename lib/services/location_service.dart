@@ -1,3 +1,4 @@
+import 'package:flutter/foundation.dart' show kIsWeb;
 import 'package:geolocator/geolocator.dart';
 import 'package:permission_handler/permission_handler.dart' as ph;
 import 'package:geocoding/geocoding.dart';
@@ -53,6 +54,7 @@ class LocationService {
 
   /// Reverse-geocode a Position into a readable address
   Future<String?> getAddressFromPosition(Position position) async {
+    if (kIsWeb) return null; // The geocoding plugin has no browser version.
     try {
       final placemarks = await placemarkFromCoordinates(
         position.latitude,
@@ -93,6 +95,15 @@ class LocationService {
   Future<bool> requestLocationPermission() {
     return _permissionRequest ??= () async {
       try {
+        if (kIsWeb) {
+          // The browser asks the user itself when the location is first read.
+          var permission = await Geolocator.checkPermission();
+          if (permission == LocationPermission.denied) {
+            permission = await Geolocator.requestPermission();
+          }
+          return permission == LocationPermission.always ||
+              permission == LocationPermission.whileInUse;
+        }
         if (await ph.Permission.location.isGranted) return true;
         final status = await ph.Permission.location.request();
         return status.isGranted;
@@ -123,14 +134,17 @@ class LocationService {
       try {
         position = await Geolocator.getCurrentPosition(
           desiredAccuracy: LocationAccuracy.high,
-          timeLimit: const Duration(seconds: 10),
+          // Browsers are slower to get a first fix.
+          timeLimit: Duration(seconds: kIsWeb ? 20 : 10),
         );
       } catch (e) {
+        if (kIsWeb) return null; // Browsers have no last known position.
         // No fresh fix in time (common indoors). Use the last known position
         // only if it is recent; an old one could be from somewhere else.
         final last = await Geolocator.getLastKnownPosition();
         if (last != null &&
-            DateTime.now().difference(last.timestamp) < const Duration(minutes: 2)) {
+            DateTime.now().difference(last.timestamp) <
+                const Duration(minutes: 2)) {
           position = last;
         }
       }

@@ -58,6 +58,7 @@ class AttendanceEntry {
     this.checkIn,
     this.checkOut,
     this.manual = false,
+    this.faceSkipped = false,
   });
 
   final String uid;
@@ -70,6 +71,9 @@ class AttendanceEntry {
 
   /// Entered by an admin rather than by the staff member's face check-in.
   final bool manual;
+
+  /// Checked in or out without a face scan (the phone couldn't run it).
+  final bool faceSkipped;
 
   bool get isLate => status.toLowerCase() == 'late';
 }
@@ -256,6 +260,7 @@ class AdminData extends ChangeNotifier {
               checkIn: doc.data()['checkInTime'] as String?,
               checkOut: doc.data()['checkOutTime'] as String?,
               manual: doc.data()['manual'] == true,
+              faceSkipped: doc.data()['faceSkipped'] == true,
             ),
       ];
       weekLoaded = true;

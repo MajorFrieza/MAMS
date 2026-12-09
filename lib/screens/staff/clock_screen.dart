@@ -10,6 +10,7 @@ import '../../models/attendance_record.dart';
 import '../../services/attendance_database.dart';
 import '../../services/leave_notifications.dart';
 import '../../services/location_service.dart';
+import '../../services/session.dart';
 import '../../services/working_hours.dart';
 import '../../utils/formatters.dart';
 import '../../widgets/attendance_row.dart';
@@ -60,13 +61,10 @@ class _ClockScreenState extends State<ClockScreen> {
     _timer = Timer.periodic(const Duration(seconds: 1), (_) => _updateDateTime());
     _loadTodayAttendance();
     _loadSummary();
-    // Check-in needs the phone's camera and GPS, so the web skips both.
-    if (kIsWeb) {
-      _checkingGeo = false;
-    } else {
-      _loadCurrentLocation();
-      _refreshGeofence();
-    }
+    // In the browser the address can't be looked up, so the geofence check
+    // alone reads the location.
+    if (!kIsWeb) _loadCurrentLocation();
+    _refreshGeofence();
   }
 
   Future<void> _loadTodayAttendance() async {
@@ -158,6 +156,7 @@ class _ClockScreenState extends State<ClockScreen> {
   }
 
   bool get _locationBlocked {
+    if (kIsWeb) return false; // A website can't open the phone's settings.
     final l = _currentLocation.toLowerCase();
     return l.contains('disabled') || l.contains('not granted');
   }
@@ -190,10 +189,12 @@ class _ClockScreenState extends State<ClockScreen> {
       // Request location permission before checking in/out
       await LocationService.instance.requestLocationPermission();
 
-      // Get current location
-      final location =
-          await LocationService.instance.getCurrentAddressString() ??
-          await LocationService.instance.getCurrentLocationString();
+      // Get current location. Browsers can't turn coordinates into an
+      // address, and the geofence just confirmed the office.
+      final location = kIsWeb
+          ? AppConfig.officeName
+          : await LocationService.instance.getCurrentAddressString() ??
+                await LocationService.instance.getCurrentLocationString();
 
       if (!mounted) return false;
       setState(() {
@@ -240,6 +241,15 @@ class _ClockScreenState extends State<ClockScreen> {
   }
 
   Future<void> _refreshGeofence() async {
+    // The public demo can be tried from anywhere.
+    if (Session.isDemo) {
+      setState(() {
+        _geoAllowed = true;
+        _geoNoFix = false;
+        _checkingGeo = false;
+      });
+      return;
+    }
     setState(() {
       _checkingGeo = true;
       _geoMessage = 'Checking location...';
@@ -251,7 +261,10 @@ class _ClockScreenState extends State<ClockScreen> {
         setState(() {
           _geoAllowed = false;
           _geoNoFix = true;
-          _geoMessage = 'Location unavailable or permission denied. Enable location and try again.';
+          _geoMessage = kIsWeb
+              ? 'Could not read your location. Allow location for this site in your browser '
+                    'settings, then tap Retry.'
+              : 'Location unavailable or permission denied. Enable location and try again.';
           _checkingGeo = false;
         });
         return;
@@ -326,7 +339,7 @@ class _ClockScreenState extends State<ClockScreen> {
     return RefreshIndicator(
       color: MamsColors.gold,
       onRefresh: () async {
-        await Future.wait([_loadTodayAttendance(), _loadSummary(), if (!kIsWeb) _refreshGeofence()]);
+        await Future.wait([_loadTodayAttendance(), _loadSummary(), _refreshGeofence()]);
       },
       child: ListView(
         padding: EdgeInsets.all(pad),
@@ -571,7 +584,7 @@ class _HeroCard extends StatelessWidget {
               ),
               const SizedBox(height: MamsSpace.xxxl),
               _action(sm),
-              if (!kIsWeb && !s._checkingGeo && !s._geoAllowed && !s._dayComplete) ...[
+              if (!s._checkingGeo && !s._geoAllowed && !s._dayComplete) ...[
                 const SizedBox(height: MamsSpace.md),
                 _geoProblem(),
               ],
@@ -584,8 +597,8 @@ class _HeroCard extends StatelessWidget {
 
   Widget _geoText() {
     final s = state;
-    if (kIsWeb) {
-      return const _InfoText(icon: LucideIcons.mapPin, text: AppConfig.officeName);
+    if (Session.isDemo) {
+      return const _InfoText(icon: LucideIcons.mapPin, text: 'Demo · any location');
     }
     if (s._checkingGeo) {
       return const _InfoText(icon: LucideIcons.mapPin, text: 'Checking location…');
@@ -618,17 +631,13 @@ class _HeroCard extends StatelessWidget {
         label: 'Checked in at',
         value: trimClock(record.checkInTime),
         status: record.status,
-        action: kIsWeb
-            ? null
-            : _OutlineInkButton(
-                label: s._starting ? 'Preparing…' : 'Check out',
-                loading: s._starting,
-                onPressed: canUseGeo && !s._starting ? s._checkOut : null,
-              ),
+        action: _OutlineInkButton(
+          label: s._starting ? 'Preparing…' : 'Check out',
+          loading: s._starting,
+          onPressed: canUseGeo && !s._starting ? s._checkOut : null,
+        ),
       );
     }
-
-    if (kIsWeb) return const _PhoneOnlyNote();
 
     return GoldButton(
       label: s._checkingGeo ? 'Checking location…' : (s._starting ? 'Preparing…' : 'Check in with face'),
@@ -674,41 +683,6 @@ class _HeroCard extends StatelessWidget {
               style: TextButton.styleFrom(foregroundColor: MamsColors.sidebarGold),
               child: const Text('Retry'),
             ),
-        ],
-      ),
-    );
-  }
-}
-
-/// Shown on the web in place of the check-in button: check-in needs the
-/// phone's camera and GPS.
-class _PhoneOnlyNote extends StatelessWidget {
-  const _PhoneOnlyNote();
-
-  @override
-  Widget build(BuildContext context) {
-    return Container(
-      width: double.infinity,
-      padding: const EdgeInsets.all(MamsSpace.lg),
-      decoration: BoxDecoration(
-        color: MamsColors.sidebarRaised.withValues(alpha: 0.7),
-        borderRadius: BorderRadius.circular(MamsRadius.control),
-        border: Border.all(color: MamsColors.sidebarBorder),
-      ),
-      child: Row(
-        children: [
-          const Icon(LucideIcons.smartphone, size: 20, color: MamsColors.sidebarGold),
-          const SizedBox(width: MamsSpace.md),
-          Expanded(
-            child: Text(
-              'Check in and out from the MAMS app on your phone. It uses your camera and location.',
-              style: MamsText.body(
-                size: 13,
-                weight: FontWeight.w400,
-                color: MamsColors.sidebarText.withValues(alpha: 0.85),
-              ),
-            ),
-          ),
         ],
       ),
     );

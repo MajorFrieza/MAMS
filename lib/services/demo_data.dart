@@ -24,7 +24,13 @@ class DemoData {
   static final _db = FirebaseFirestore.instance;
 
   /// Runs once per sign-in for demo accounts; does nothing for real ones.
-  static Future<void> prepare() async {
+  /// The sign-in screen and the page guard can both ask at once; they share
+  /// the run in progress.
+  static Future<void> prepare() => _running ??= _prepare().whenComplete(() => _running = null);
+
+  static Future<void>? _running;
+
+  static Future<void> _prepare() async {
     if (!Session.isDemo) return;
     final uid = FirebaseAuth.instance.currentUser?.uid;
     if (uid == null) return;
@@ -69,43 +75,45 @@ class DemoData {
   /// Creates the missing records for [uid] from the start of the month (or
   /// of the week, if that is earlier) until now.
   static Future<void> _fillAttendance(String uid) async {
-    final now = DateTime.now();
-    final today = DateTime(now.year, now.month, now.day);
+    // Malaysian days, whatever the visitor's time zone: visitors abroad share
+    // the same records, and the office keeps Malaysian time.
+    final now = malaysiaNow();
+    final today = _myDay(now);
     final monday = today.subtract(Duration(days: today.weekday - 1));
-    final monthStart = DateTime(now.year, now.month, 1);
+    final monthStart = DateTime.utc(now.year, now.month, 1);
     final from = monday.isBefore(monthStart) ? monday : monthStart;
 
     final userRef = _db.collection('users').doc(uid);
     final existing = await userRef
         .collection('attendance')
-        .where('date', isGreaterThanOrEqualTo: Timestamp.fromDate(from))
+        .where('date', isGreaterThanOrEqualTo: _midnight(from))
         .get();
     final have = <DateTime>{
       for (final d in existing.docs)
-        if (d.data()['date'] is Timestamp) _day((d.data()['date'] as Timestamp).toDate().toLocal()),
+        if (d.data()['date'] is Timestamp) _myDay(_toMalaysia((d.data()['date'] as Timestamp).toDate())),
     };
 
-    final leave = await userRef
-        .collection('leaveRequests')
-        .where('status', isEqualTo: 'Approved')
-        .get();
+    final leave = await userRef.collection('leaveRequests').where('status', isEqualTo: 'Approved').get();
     bool onLeave(DateTime day) => leave.docs.any((d) {
-          final s = DateTime.tryParse('${d.data()['startDate']}');
-          final e = DateTime.tryParse('${d.data()['endDate']}');
-          return s != null && e != null && !day.isBefore(_day(s)) && !day.isAfter(_day(e));
-        });
+      final s = DateTime.tryParse('${d.data()['startDate']}');
+      final e = DateTime.tryParse('${d.data()['endDate']}');
+      return s != null && e != null && !day.isBefore(_myDay(s)) && !day.isAfter(_myDay(e));
+    });
 
     final batch = _db.batch();
     var writes = 0;
-    for (var day = from; !day.isAfter(today); day = DateTime(day.year, day.month, day.day + 1)) {
+    for (var day = from; !day.isAfter(today); day = DateTime.utc(day.year, day.month, day.day + 1)) {
       if (have.contains(day) || onLeave(day)) continue;
       final plan = planFor(uid, day);
       if (plan == null) continue;
-      final checkIn = DateTime(day.year, day.month, day.day, plan.inHour, plan.inMinute);
+      final checkIn = DateTime.utc(day.year, day.month, day.day, plan.inHour, plan.inMinute);
       if (checkIn.isAfter(now)) continue; // Not there yet today.
-      final checkOut = DateTime(day.year, day.month, day.day, plan.outHour, plan.outMinute);
-      batch.set(userRef.collection('attendance').doc(), {
-        'date': Timestamp.fromDate(day),
+      final checkOut = DateTime.utc(day.year, day.month, day.day, plan.outHour, plan.outMinute);
+      // One fixed ID per day, so two visitors filling in at once write the
+      // same record instead of two.
+      final id = 'demo-${day.year}-${'${day.month}'.padLeft(2, '0')}-${'${day.day}'.padLeft(2, '0')}';
+      batch.set(userRef.collection('attendance').doc(id), {
+        'date': _midnight(day),
         'checkInTime': formatClockTime(plan.inHour, plan.inMinute),
         'checkOutTime': checkOut.isAfter(now) ? null : formatClockTime(plan.outHour, plan.outMinute),
         'status': WorkingHours.determineStatus(checkInTime: checkIn, weekday: day.weekday),
@@ -157,10 +165,7 @@ class DemoData {
     ('Annual Leave', 'Moving to a new house.'),
   ];
 
-  static Future<void> _addSampleRequest(
-    QueryDocumentSnapshot<Map<String, dynamic>> staff,
-    int index,
-  ) async {
+  static Future<void> _addSampleRequest(QueryDocumentSnapshot<Map<String, dynamic>> staff, int index) async {
     final now = DateTime.now();
     final pick = _reasons[(_seed(staff.id) + index + now.day) % _reasons.length];
     var start = DateTime(now.year, now.month, now.day + 7 + index * 3);
@@ -183,7 +188,14 @@ class DemoData {
     });
   }
 
-  static DateTime _day(DateTime d) => DateTime(d.year, d.month, d.day);
+  /// The calendar day of [d], as a UTC date holding Malaysian wall-clock
+  /// fields (the form [malaysiaNow] returns).
+  static DateTime _myDay(DateTime d) => DateTime.utc(d.year, d.month, d.day);
+
+  static DateTime _toMalaysia(DateTime instant) => instant.toUtc().add(const Duration(hours: 8));
+
+  /// Midnight in Malaysia on [myDay], as stored in `date`.
+  static Timestamp _midnight(DateTime myDay) => Timestamp.fromDate(myDay.subtract(const Duration(hours: 8)));
 
   /// A stable hash (String.hashCode can differ between runs). Kept small so
   /// it gives the same result in the browser, where numbers are doubles.

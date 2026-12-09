@@ -1,55 +1,49 @@
-import 'package:google_mlkit_face_detection/google_mlkit_face_detection.dart';
 import 'dart:io';
 
-/// ML Kit-based face detection (presence/quality only).
-/// This is not true identity verification; it checks that a face is present and of acceptable quality.
+import 'package:flutter/foundation.dart' show kIsWeb;
+import 'package:google_mlkit_face_detection/google_mlkit_face_detection.dart';
+
+import 'web_face_detector_stub.dart'
+    if (dart.library.js_interop) 'web_face_detector_web.dart';
+
+/// Face detection for check-in: ML Kit in the Android app, Google MediaPipe in
+/// the browser (see web/index.html).
+///
+/// This checks that a face is in the picture. It does not recognise whose
+/// face it is.
 class FaceRecognitionService {
-  late final FaceDetector _faceDetector;
-
   FaceRecognitionService() {
-    final options = FaceDetectorOptions(
-      performanceMode: FaceDetectorMode.fast,
-      enableClassification: true,
-      enableContours: false,
-      enableLandmarks: false,
-    );
-    _faceDetector = FaceDetector(options: options);
+    if (!kIsWeb) {
+      _faceDetector = FaceDetector(
+        options: FaceDetectorOptions(
+          performanceMode: FaceDetectorMode.fast,
+          enableClassification: true,
+        ),
+      );
+    }
   }
 
-  Future<List<Face>> _detectFaces(String imagePath) async {
-    final file = File(imagePath);
-    if (!file.existsSync()) return [];
-    final inputImage = InputImage.fromFilePath(imagePath);
-    return await _faceDetector.processImage(inputImage);
+  FaceDetector? _faceDetector;
+
+  /// Loads the detector. In the browser this downloads it the first time
+  /// (cached afterwards) and throws if that fails, e.g. with no internet.
+  Future<void> prepare() async {
+    if (kIsWeb) await preloadWebFaceDetector();
   }
 
+  /// [imagePath] is a file path on the phone, or the camera's blob URL in the
+  /// browser. Throws if the detector itself fails, so the scan can tell a
+  /// broken detector from a picture without a face.
   Future<bool> isFaceDetected(String imagePath) async {
-    try {
-      final faces = await _detectFaces(imagePath);
-      return faces.isNotEmpty;
-    } catch (_) {
-      return false;
-    }
-  }
-
-  Future<bool> isFaceQualityGood(String imagePath) async {
-    try {
-      final faces = await _detectFaces(imagePath);
-      if (faces.isEmpty) return false;
-      final face = faces.first;
-      final bbox = face.boundingBox;
-      // Basic quality heuristics: reasonable size and frontal-ish pose
-      final sizeOk = bbox.width > 80 && bbox.height > 80;
-      final poseOk = (face.headEulerAngleX?.abs() ?? 0) < 25 &&
-          (face.headEulerAngleY?.abs() ?? 0) < 25 &&
-          (face.headEulerAngleZ?.abs() ?? 0) < 25;
-      return sizeOk && poseOk;
-    } catch (_) {
-      return false;
-    }
+    if (kIsWeb) return await countFacesInWebImage(imagePath) > 0;
+    if (!File(imagePath).existsSync()) return false;
+    final faces = await _faceDetector!.processImage(
+      InputImage.fromFilePath(imagePath),
+    );
+    return faces.isNotEmpty;
   }
 
   Future<void> dispose() async {
-    await _faceDetector.close();
+    await _faceDetector?.close();
   }
 }

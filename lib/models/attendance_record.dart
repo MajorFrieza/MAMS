@@ -15,6 +15,10 @@ class AttendanceRecord {
   /// Entered by an admin (no face scan or location).
   final bool manual;
 
+  /// The staff member checked in or out without a face scan, because their
+  /// phone couldn't run it. Shown to admins as "face not checked".
+  final bool faceSkipped;
+
   AttendanceRecord({
     this.id,
     required this.date,
@@ -27,6 +31,7 @@ class AttendanceRecord {
     DateTime? createdAt,
     this.updatedAt,
     this.manual = false,
+    this.faceSkipped = false,
   }) : createdAt = createdAt ?? DateTime.now();
 
   /// Convert AttendanceRecord to JSON for Firestore
@@ -39,8 +44,38 @@ class AttendanceRecord {
       'faceImagePath': faceImagePath,
       'locationCoords': locationCoords,
       'locationAddress': locationAddress,
+      if (faceSkipped) 'faceSkipped': true,
       // createdAt/updatedAt will be managed by server timestamps in the DB
     };
+  }
+
+  /// Today's record after a check-in or check-out by the staff member.
+  ///
+  /// [existing] is today's record, if any. A check-out keeps the check-in
+  /// time and status. Once a scan is skipped, the day stays marked
+  /// [faceSkipped], even if a later scan works.
+  static AttendanceRecord afterScan({
+    required AttendanceRecord? existing,
+    required bool isCheckIn,
+    required DateTime date,
+    required String time,
+    required String status,
+    required String facePath,
+    required bool faceSkipped,
+    String? coords,
+    String? address,
+  }) {
+    return AttendanceRecord(
+      id: existing?.id,
+      date: existing?.date ?? date,
+      checkInTime: isCheckIn ? time : existing?.checkInTime,
+      checkOutTime: isCheckIn ? null : time,
+      status: existing?.status ?? status,
+      faceImagePath: facePath,
+      locationCoords: coords ?? existing?.locationCoords,
+      locationAddress: address ?? existing?.locationAddress,
+      faceSkipped: faceSkipped || (existing?.faceSkipped ?? false),
+    );
   }
 
   /// Create AttendanceRecord from Firestore document
@@ -69,6 +104,7 @@ class AttendanceRecord {
           : DateTime.now(),
       updatedAt: map['updatedAt'] != null ? parseDate(map['updatedAt']) : null,
       manual: map['manual'] == true,
+      faceSkipped: map['faceSkipped'] == true,
     );
   }
 
@@ -103,6 +139,7 @@ class AttendanceRecord {
       createdAt: createdAt ?? this.createdAt,
       updatedAt: updatedAt ?? this.updatedAt,
       manual: manual,
+      faceSkipped: faceSkipped,
     );
   }
 

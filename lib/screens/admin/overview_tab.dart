@@ -330,10 +330,23 @@ class _TodayPanel extends StatelessWidget {
                             overflow: TextOverflow.ellipsis,
                             style: MamsText.body(weight: FontWeight.w600),
                           ),
-                          Text(
-                            '${r.staff.department.isNotEmpty ? r.staff.department : 'ID ${r.staff.staffId}'}'
-                            ' · ${r.entry == null ? '—' : trimClock(r.entry!.checkIn)}'
-                            '${r.entry?.manual == true ? ' · by admin' : ''}',
+                          Text.rich(
+                            TextSpan(
+                              text:
+                                  '${r.staff.department.isNotEmpty ? r.staff.department : 'ID ${r.staff.staffId}'}'
+                                  ' · ${r.entry == null ? '—' : trimClock(r.entry!.checkIn)}'
+                                  '${r.entry?.manual == true ? ' · by admin' : ''}',
+                              children: [
+                                if (r.entry?.faceSkipped == true && r.entry?.manual != true)
+                                  const TextSpan(
+                                    text: ' · face not checked',
+                                    style: TextStyle(
+                                      color: MamsColors.warning,
+                                      fontWeight: FontWeight.w600,
+                                    ),
+                                  ),
+                              ],
+                            ),
                             overflow: TextOverflow.ellipsis,
                             style: MamsText.body(
                               size: 12,
