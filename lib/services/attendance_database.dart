@@ -24,67 +24,65 @@ class AttendanceDatabase {
         );
   }
 
-  /// Insert or update attendance record
-  Future<String> insertAttendance(AttendanceRecord record) async {
-    try {
-      final collection = _getAttendanceCollection();
+  /// The signed-in staff member's records, as stored.
+  CollectionReference<Map<String, dynamic>> _ownRecords() {
+    final userId = _auth.currentUser?.uid;
+    if (userId == null) throw Exception('User not authenticated');
+    return _firestore.collection('users').doc(userId).collection('attendance');
+  }
 
-      // Check if a record for the same day already exists.
-      final day = dayWindow(record.date);
+  /// Saves the staff member's check-in or check-out for today ([record]'s
+  /// day), and returns the record's ID.
+  ///
+  /// The server stamps the time (`checkInAt`, `checkOutAt`), so the phone's
+  /// clock doesn't count. The rules accept only today's record, under one ID
+  /// per day, and a check-out can't change the check-in.
+  Future<String> insertAttendance(
+    AttendanceRecord record, {
+    required bool isCheckIn,
+  }) async {
+    final records = _ownRecords();
+    final day = dayWindow(record.date);
+    final found = await records
+        .where('date', isGreaterThanOrEqualTo: Timestamp.fromDate(day.start))
+        .where('date', isLessThan: Timestamp.fromDate(day.end))
+        .limit(1)
+        .get();
+    final now = FieldValue.serverTimestamp();
 
-      final querySnapshot = await collection
-          .where('date', isGreaterThanOrEqualTo: Timestamp.fromDate(day.start))
-          .where('date', isLessThan: Timestamp.fromDate(day.end))
-          .limit(1)
-          .get();
-
-      String docId;
-      if (querySnapshot.docs.isNotEmpty) {
-        // Update existing record (update only mutable fields and preserve original createdAt)
-        docId = querySnapshot.docs.first.id;
-        final Map<String, dynamic> updateMap = {};
-        // Always update checkInTime and checkOutTime explicitly (can be null)
-        updateMap['checkInTime'] = record.checkInTime;
-        updateMap['checkOutTime'] = record.checkOutTime;
-        if (record.status.isNotEmpty) {
-          updateMap['status'] = record.status;
-        }
-        if (record.faceImagePath != null) {
-          updateMap['faceImagePath'] = record.faceImagePath;
-        }
-        if (record.locationCoords != null) {
-          updateMap['locationCoords'] = record.locationCoords;
-        }
-        if (record.locationAddress != null) {
-          updateMap['locationAddress'] = record.locationAddress;
-        }
-        // Only ever added; the rules don't let staff remove it.
-        if (record.faceSkipped) {
-          updateMap['faceSkipped'] = true;
-        }
-        updateMap['updatedAt'] = FieldValue.serverTimestamp();
-
-        await collection.doc(docId).update(updateMap);
-      } else {
-        // Create new record
-        final docRef = await collection.add(record);
-        docId = docRef.id;
-        // Ensure createdAt/updatedAt are set server-side
-        await _firestore
-            .collection('users')
-            .doc(_auth.currentUser!.uid)
-            .collection('attendance')
-            .doc(docId)
-            .update({
-              'createdAt': FieldValue.serverTimestamp(),
-              'updatedAt': FieldValue.serverTimestamp(),
-            });
-      }
-
-      return docId;
-    } catch (e) {
-      rethrow;
+    if (found.docs.isEmpty) {
+      if (!isCheckIn) throw StateError('No check-in today to check out from');
+      final id = AttendanceRecord.idFor(record.date, demo: Session.isDemo);
+      await records.doc(id).set({
+        ...record.toMap(),
+        ...Session.demoField,
+        'checkInAt': now,
+        'createdAt': now,
+        'updatedAt': now,
+      });
+      return id;
     }
+
+    final doc = found.docs.first.reference;
+    await doc.update({
+      if (isCheckIn) ...{
+        'checkInTime': record.checkInTime,
+        'checkInAt': now,
+        'status': record.status,
+      } else ...{
+        'checkOutTime': record.checkOutTime,
+        'checkOutAt': now,
+      },
+      if (record.faceImagePath != null) 'faceImagePath': record.faceImagePath,
+      if (record.locationCoords != null)
+        'locationCoords': record.locationCoords,
+      if (record.locationAddress != null)
+        'locationAddress': record.locationAddress,
+      // Only ever added; the rules don't let staff remove it.
+      if (record.faceSkipped) 'faceSkipped': true,
+      'updatedAt': now,
+    });
+    return doc.id;
   }
 
   /// Get attendance record for today

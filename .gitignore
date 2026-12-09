@@ -43,3 +43,7 @@ app.*.map.json
 /android/app/debug
 /android/app/profile
 /android/app/release
+
+# Database rules tests (tool/rules-test)
+node_modules/
+firestore-debug.log

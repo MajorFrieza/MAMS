@@ -3,6 +3,7 @@ import 'dart:async';
 import 'package:cloud_firestore/cloud_firestore.dart';
 import 'package:flutter/foundation.dart';
 
+import '../models/attendance_record.dart';
 import '../utils/formatters.dart';
 import 'session.dart';
 
@@ -238,6 +239,20 @@ class AdminData extends ChangeNotifier {
   /// Monday 00:00 of the current week (device time).
   DateTime weekStart = _mondayOf(DateTime.now());
 
+  static AttendanceEntry _entryFrom(QueryDocumentSnapshot<Map<String, dynamic>> doc) {
+    final d = doc.data();
+    final shown = AttendanceRecord.shownTimes(d);
+    return AttendanceEntry(
+      uid: doc.reference.parent.parent?.id ?? '',
+      day: _Dates.dateOnly((d['date'] as Timestamp).toDate().toLocal()),
+      status: shown.status,
+      checkIn: shown.checkIn,
+      checkOut: shown.checkOut,
+      manual: d['manual'] == true,
+      faceSkipped: d['faceSkipped'] == true,
+    );
+  }
+
   static DateTime _mondayOf(DateTime d) =>
       DateTime(d.year, d.month, d.day).subtract(Duration(days: d.weekday - 1));
 
@@ -252,16 +267,7 @@ class AdminData extends ChangeNotifier {
         .listen((snap) {
       week = [
         for (final doc in snap.docs)
-          if (doc.data()['date'] is Timestamp && _mine(doc))
-            AttendanceEntry(
-              uid: doc.reference.parent.parent?.id ?? '',
-              day: _Dates.dateOnly((doc.data()['date'] as Timestamp).toDate().toLocal()),
-              status: (doc.data()['status'] ?? 'Present').toString(),
-              checkIn: doc.data()['checkInTime'] as String?,
-              checkOut: doc.data()['checkOutTime'] as String?,
-              manual: doc.data()['manual'] == true,
-              faceSkipped: doc.data()['faceSkipped'] == true,
-            ),
+          if (doc.data()['date'] is Timestamp && _mine(doc)) _entryFrom(doc),
       ];
       weekLoaded = true;
       weekError = null;
@@ -404,6 +410,9 @@ class AdminData extends ChangeNotifier {
         'markedBy': adminUid,
         'markedByName': adminName,
         'manualNote': note.trim(),
+        // The admin's times replace the ones the server stamped at the scan.
+        'checkInAt': FieldValue.delete(),
+        'checkOutAt': FieldValue.delete(),
         'updatedAt': FieldValue.serverTimestamp(),
       };
       if (existing == null) {

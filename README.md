@@ -17,8 +17,8 @@ The app is built with Flutter and runs on Android and in the browser from one co
 - Sign in with a Staff ID and password. The role comes from the profile an admin created, never from the sign-in screen.
 - Check in and out with a face scan. The camera opens in a popup and confirms by itself once it sees a face.
 - Never stuck: if the phone's camera or face scan doesn't work, the popup says what to do in plain words. If trying again still fails, staff can check in without the scan; the admin sees it marked "face not checked".
-- Check-in only works within 150 m of the office, using the phone's GPS. The check allows for the phone's reported GPS accuracy, up to 50 m.
-- Check-ins after 8:30 AM (Malaysian time) are marked Late. Hours are Monday to Friday 8:30 AM – 5:30 PM, Saturday 8:30 AM – 12:30 PM, and closed on Sunday.
+- Check-in only works within 150 m of the office, using the phone's GPS. The check allows for the phone's reported GPS accuracy, up to 50 m. On Android, a fake-location app is refused.
+- Check-ins after 8:30 AM (Malaysian time) are marked Late, going by the server's clock, so changing the phone's time changes nothing. Hours are Monday to Friday 8:30 AM – 5:30 PM, Saturday 8:30 AM – 12:30 PM, and closed on Sunday.
 - See this month's days present and late check-ins, the last week's notifications, and recent attendance, with the full history one tap away.
 - Apply for Annual or Compassionate leave, with an optional PDF or photo such as a medical certificate. Photos are shrunk on the phone before upload.
 - Follow each request from Pending to Approved or Rejected, with balances that show days left and days used this year.
@@ -133,7 +133,16 @@ flutter analyze
 flutter test
 ```
 
-GitHub Actions runs both on every push to `main` and only deploys when they pass (`.github/workflows/deploy-web.yml`).
+The database rules have their own tests (`tool/rules-test/rules.test.mjs`), which run against the Firestore emulator on your computer and never touch real data. They need Java and the Firebase CLI:
+
+```powershell
+npm --prefix tool/rules-test install   # once
+npm --prefix tool/rules-test test
+```
+
+On Windows the emulator sometimes keeps running after the tests finish. If the next run says the port is taken, close the leftover `java` process.
+
+GitHub Actions runs all three on every push to `main` and only deploys when they pass (`.github/workflows/deploy-web.yml`).
 
 ### Office location
 
@@ -159,6 +168,7 @@ firebase deploy --only firestore:rules,firestore:indexes --project mams-3c84e
 - **Attachments stored in Firestore:** Without Cloud Storage, each file is kept as bytes in its own document, at most about 900 KB. Photos are resized on the phone first, and the request and its file are written in one batch.
 - **A demo that is safe to make public:** Demo profiles and their records carry `demo: true`. The rules treat the demo admin as a different role: it can only query and change demo records, and can't create, reset or remove accounts. Real staff can't mark their data as demo, and demo staff can't unmark it.
 - **A demo that stays current without a server:** When a demo account signs in, the app fills in that month's missing attendance, keeps two leave requests waiting, and tops up used-up balances (`lib/services/demo_data.dart`). Records are generated from the staff member and the date, so every visitor sees the same history, and only the first visitor of the day writes.
+- **Times the phone can't fake:** A check-in or check-out stores the server's time (`checkInAt`, `checkOutAt`), which the rules require, and the app shows that time and works out Late from it. Staff can only write today's record, under one fixed ID per Malaysian day (`2026-12-09`), so a day can't be recorded twice. A check-out can only add the check-out once; it can't change the check-in, the status or the date, and past days can't be changed at all. Corrections go through an admin, which is marked on the record. Staff can't edit their own profile.
 - **A fallback that can't be abused quietly:** Checking in without a face scan still needs the office range check, and tags the record `faceSkipped`. The rules let staff add that tag but never remove it, so the admin always sees it.
 - **Face detection in the browser:** The browser version uses Google MediaPipe's face detector, which runs on the phone itself; no picture leaves the device. Its files are served with the app (`web/mediapipe`) rather than from a public CDN, which was slow from Malaysia, and load only when the face scan opens.
 - **Malaysian time without a timezone library:** Office hours and lateness use `malaysiaNow()` (UTC+8). Loading full timezone data blocked the UI thread on start-up and froze the app on some phones.
@@ -166,6 +176,7 @@ firebase deploy --only firestore:rules,firestore:indexes --project mams-3c84e
 
 ## Current scope and limits
 
+- The office range check runs in the app. The rules can't confirm where a phone really is, so a modified app could still send a false location. Each record keeps the coordinates the phone reported.
 - Face check-in uses face *detection*: it confirms a live face is in front of the camera, but does not recognise whose face it is. The office geofence and the staff member's own sign-in are what tie a check-in to a person.
 - The office location and hours are set in code (`lib/config/app_config.dart`), not from the admin console. One deployment serves one office.
 - Notifications appear in the app; there are no push notifications.

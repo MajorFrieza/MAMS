@@ -1,3 +1,4 @@
+import 'package:cloud_firestore/cloud_firestore.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:mams/models/attendance_record.dart';
 import 'package:mams/services/attendance_database.dart';
@@ -157,6 +158,51 @@ void main() {
     test('the same window whether the date is UTC or local', () {
       final utc = DateTime.utc(2026, 12, 8, 16);
       expect(dayWindow(utc.toLocal()).start.isAtSameMomentAs(dayWindow(utc).start), isTrue);
+    });
+  });
+
+  group('times shown for a record', () {
+    // 9 Dec 2026 (a Wednesday), Malaysian time, as a server timestamp.
+    Timestamp my(int hour, int minute) =>
+        Timestamp.fromDate(DateTime.utc(2026, 12, 9, hour - 8, minute));
+
+    test("the server's time wins over the phone's", () {
+      final shown = AttendanceRecord.shownTimes({
+        'checkInTime': '08:00 AM', // the phone said on time
+        'status': 'Present',
+        'checkInAt': my(9, 14), // the server says 9:14
+        'checkOutTime': '06:00 PM',
+        'checkOutAt': my(17, 32),
+      });
+      expect(shown.checkIn, '09:14 AM');
+      expect(shown.checkOut, '05:32 PM');
+      expect(shown.status, 'Late');
+    });
+
+    test("on time by the server's clock is Present", () {
+      final shown = AttendanceRecord.shownTimes({'checkInTime': '09:00 AM', 'status': 'Late', 'checkInAt': my(8, 20)});
+      expect(shown.status, 'Present');
+    });
+
+    test('old and hand-entered records show their text', () {
+      final shown = AttendanceRecord.shownTimes({'checkInTime': '08:45 AM', 'checkOutTime': null, 'status': 'Late'});
+      expect(shown.checkIn, '08:45 AM');
+      expect(shown.checkOut, isNull);
+      expect(shown.status, 'Late');
+    });
+
+    test('a check-out still waiting for the server shows the phone time', () {
+      final shown = AttendanceRecord.shownTimes({'checkInAt': my(8, 10), 'checkOutTime': '05:30 PM', 'checkOutAt': null});
+      expect(shown.checkOut, '05:30 PM');
+    });
+  });
+
+  group('record IDs', () {
+    test("one per Malaysian day, from the day's midnight", () {
+      // Midnight 9 Dec in Malaysia is 16:00 UTC on 8 Dec.
+      expect(AttendanceRecord.idFor(DateTime.utc(2026, 12, 8, 16)), '2026-12-09');
+      expect(AttendanceRecord.idFor(DateTime.utc(2026, 12, 8, 16).toLocal()), '2026-12-09');
+      expect(AttendanceRecord.idFor(DateTime.utc(2026, 1, 4, 16), demo: true), 'demo-2026-01-05');
     });
   });
 }

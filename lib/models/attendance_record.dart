@@ -1,5 +1,8 @@
 import 'package:cloud_firestore/cloud_firestore.dart';
 
+import '../services/working_hours.dart';
+import '../utils/formatters.dart';
+
 class AttendanceRecord {
   final String? id;
   final DateTime date;
@@ -78,6 +81,47 @@ class AttendanceRecord {
     );
   }
 
+  /// The check-in time, check-out time and status to show for a stored
+  /// record.
+  ///
+  /// Staff check-ins carry the server's time (`checkInAt`, `checkOutAt`), so a
+  /// phone with a wrong or changed clock can't make someone look on time. That
+  /// time wins over the text the phone wrote, and decides late or on time. Old
+  /// records and ones an admin entered by hand have only the text.
+  static ({String? checkIn, String? checkOut, String status}) shownTimes(
+    Map<String, dynamic> map,
+  ) {
+    final inAt = map['checkInAt'], outAt = map['checkOutAt'];
+    final checkIn = inAt is Timestamp ? _malaysia(inAt) : null;
+    return (
+      checkIn: checkIn != null
+          ? formatClockTime(checkIn.hour, checkIn.minute)
+          : map['checkInTime'] as String?,
+      checkOut: outAt is Timestamp
+          ? formatClockTime(_malaysia(outAt).hour, _malaysia(outAt).minute)
+          : map['checkOutTime'] as String?,
+      status: checkIn != null
+          ? WorkingHours.determineStatus(
+              checkInTime: checkIn,
+              weekday: checkIn.weekday,
+            )
+          : (map['status'] as String? ?? 'Present'),
+    );
+  }
+
+  /// Office hours are Malaysian time, wherever the phone is set.
+  static DateTime _malaysia(Timestamp t) =>
+      t.toDate().toUtc().add(const Duration(hours: 8));
+
+  /// The ID of a staff member's record for the day starting at [date], one
+  /// per Malaysian day, so the same day can't be recorded twice. The rules
+  /// check it.
+  static String idFor(DateTime date, {bool demo = false}) {
+    final d = date.toUtc().add(const Duration(hours: 8));
+    String two(int n) => n.toString().padLeft(2, '0');
+    return '${demo ? 'demo-' : ''}${d.year}-${two(d.month)}-${two(d.day)}';
+  }
+
   /// Create AttendanceRecord from Firestore document
   factory AttendanceRecord.fromMap(Map<String, dynamic> map, String docId) {
     // date and timestamps may be stored as Firestore `Timestamp` or ISO strings
@@ -88,12 +132,13 @@ class AttendanceRecord {
       return DateTime.now();
     }
 
+    final shown = shownTimes(map);
     return AttendanceRecord(
       id: docId,
       date: parseDate(map['date']),
-      checkInTime: map['checkInTime'] as String?,
-      checkOutTime: map['checkOutTime'] as String?,
-      status: map['status'] as String? ?? 'Present',
+      checkInTime: shown.checkIn,
+      checkOutTime: shown.checkOut,
+      status: shown.status,
       faceImagePath: map['faceImagePath'] as String?,
       // Support both new fields and legacy 'location' field
       locationCoords: map['locationCoords'] as String?,

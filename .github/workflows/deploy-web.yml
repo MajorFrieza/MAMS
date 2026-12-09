@@ -2,7 +2,7 @@ name: Deploy web demo
 
 # Builds the Flutter web app and publishes it to GitHub Pages at
 # https://majorfrieza.github.io/MAMS/ on every push to main. It only deploys
-# when the analyzer and tests pass.
+# when the analyzer, the app's tests and the database rules' tests pass.
 
 on:
   push:
@@ -33,6 +33,18 @@ jobs:
       - run: flutter pub get
       - run: flutter analyze
       - run: flutter test
+
+      # The database rules' tests, against the Firestore emulator.
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: 21
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - run: npm install -g firebase-tools
+      - run: npm --prefix tool/rules-test ci
+      - run: npm --prefix tool/rules-test test
       - run: flutter build web --release --base-href /MAMS/
 
       - uses: actions/upload-pages-artifact@v3

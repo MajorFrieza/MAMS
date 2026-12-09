@@ -75,16 +75,11 @@ class _ClockScreenState extends State<ClockScreen> {
     try {
       final record = await _attendanceDb.getTodayAttendance();
       if (record != null) {
-        final now = DateTime.now();
-        final created = record.createdAt;
-        final isCreatedToday =
-            created.year == now.year && created.month == now.month && created.day == now.day;
         if (!mounted) return;
         setState(() {
           _todayAttendance = record;
-          _dayComplete = isCreatedToday && record.checkInTime != null && record.checkOutTime != null;
+          _dayComplete = record.checkInTime != null && record.checkOutTime != null;
           checkedIn =
-              isCreatedToday &&
               !_dayComplete &&
               record.checkInTime != null &&
               record.checkOutTime == null &&
@@ -271,6 +266,17 @@ class _ClockScreenState extends State<ClockScreen> {
               ? 'Could not read your location. Allow location for this site in your browser '
                     'settings, then tap Retry.'
               : 'Location unavailable or permission denied. Enable location and try again.';
+          _checkingGeo = false;
+        });
+        return;
+      }
+      // A fake-location app could put anyone in the office.
+      if (!kIsWeb && pos.isMocked) {
+        if (!mounted) return;
+        setState(() {
+          _geoAllowed = false;
+          _geoNoFix = true;
+          _geoMessage = 'Your phone is using a fake location app. Turn it off, then tap Retry.';
           _checkingGeo = false;
         });
         return;

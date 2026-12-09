@@ -77,6 +77,41 @@ service cloud.firestore {
       return !request.resource.data.diff(resource.data).affectedKeys().hasAny(fields);
     }
 
+    // --- Attendance times -------------------------------------------------
+    // A staff check-in or check-out carries the server's time (request.time),
+    // never the phone's, so changing the phone's clock changes nothing. The
+    // record's date is the midnight its day starts; it is "today" while that
+    // midnight is within the last 24 hours.
+
+    function isToday(date) {
+      return date is timestamp
+        && date <= request.time
+        && date > request.time - duration.value(24, 'h');
+    }
+
+    function two(n) {
+      return n < 10 ? '0' + string(n) : string(n);
+    }
+
+    // "2026-12-09": the Malaysian calendar day starting at [date]. Each day
+    // has one record with this ID, so a day can't be recorded twice.
+    function dayId(date) {
+      let my = date + duration.value(8, 'h');
+      return string(my.year()) + '-' + two(my.month()) + '-' + two(my.day());
+    }
+
+    // The fields a staff check-in may write, and a check-out may change.
+    function checkInFields() {
+      return ['date', 'checkInTime', 'checkOutTime', 'status', 'faceImagePath',
+              'locationCoords', 'locationAddress', 'faceSkipped',
+              'checkInAt', 'createdAt', 'updatedAt'];
+    }
+
+    function checkOutFields() {
+      return ['checkOutTime', 'checkOutAt', 'faceImagePath', 'locationCoords',
+              'locationAddress', 'faceSkipped', 'updatedAt'];
+    }
+
     // Sign-in lookup. The login screen reads one ID before the user is signed
     // in, so single-document reads are public. Listing is not, so nobody can
     // download the whole staff list.
@@ -93,40 +128,63 @@ service cloud.firestore {
       // Admins create staff accounts. Staff never create or delete their own doc.
       allow create, delete: if isAdmin();
 
-      // Staff may update their own doc, but not their role, IDs, email,
-      // status, leave balances or demo flag. Only an admin changes those.
-      // The demo admin may edit demo staff's name, department and balances.
+      // Only an admin changes a profile; staff can't edit their own name,
+      // department, role or balances. The demo admin may edit demo staff's
+      // name, department and balances.
       allow update: if isAdmin() || (
-        isOwner(uid)
-        && unchanged(['role', 'staffId', 'adminId', 'adminID', 'email', 'status', 'leaveBalances', 'demo'])
-      ) || (
         isDemoAdmin()
         && resource.data.get('demo', false) == true
         && resource.data.role == 'staff'
         && unchanged(['role', 'staffId', 'email', 'status', 'demo'])
       );
 
-      // Staff record their own check-ins; only an admin can delete a record.
-      // Only an admin can mark a record as entered by hand (manual, markedBy).
+      // Staff record their own check-in and check-out, for today only:
+      //  - a check-in creates today's record, under the day's ID, stamped
+      //    with the server's time;
+      //  - a check-out adds the server's time once, and changes nothing else
+      //    about the day (not the check-in, the status or the date);
+      //  - past days can't be changed. Only an admin can enter or correct a
+      //    record by hand (manual, markedBy) or delete one.
       // A check-in without a face scan (faceSkipped) stays tagged: staff can
       // add the tag but never remove it.
+      // The public demo's staff keep the looser rules, because the demo fills
+      // in its own past days; they can only touch demo records.
       match /attendance/{recordId} {
         allow read: if isOwner(uid) || isAdmin() || demoAdminOn(uid);
+
         allow create: if isAdmin() || (
-          isMember(uid)
+          isMember(uid) && !isDemoUser(uid)
+          && request.resource.data.keys().hasOnly(checkInFields())
+          && isToday(request.resource.data.date)
+          && recordId == dayId(request.resource.data.date)
+          && request.resource.data.checkInAt == request.time
+          && request.resource.data.createdAt == request.time
+          && request.resource.data.get('checkOutTime', null) == null
+        ) || (
+          isMember(uid) && isDemoUser(uid)
           && !request.resource.data.keys().hasAny(['manual', 'markedBy', 'markedByName'])
-          && demoFlagMatches(uid)
+          && request.resource.data.get('demo', false) == true
         ) || (
           demoAdminOn(uid) && request.resource.data.demo == true
         );
+
         allow update: if isAdmin() || (
-          isMember(uid)
+          isMember(uid) && !isDemoUser(uid)
+          && isToday(resource.data.date)
+          && request.resource.data.diff(resource.data).affectedKeys().hasOnly(checkOutFields())
+          && request.resource.data.checkOutAt == request.time
+          && resource.data.get('checkOutAt', null) == null
+          && !(resource.data.get('faceSkipped', false) == true
+               && request.resource.data.get('faceSkipped', false) != true)
+        ) || (
+          isMember(uid) && isDemoUser(uid)
           && unchanged(['manual', 'markedBy', 'markedByName', 'demo'])
           && !(resource.data.get('faceSkipped', false) == true
                && request.resource.data.get('faceSkipped', false) != true)
         ) || (
           demoAdminOn(uid) && request.resource.data.demo == true
         );
+
         allow delete: if isAdmin() || demoAdminOn(uid);
       }
 

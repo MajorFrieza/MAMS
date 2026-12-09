@@ -3,6 +3,7 @@ import 'dart:ui' show ImageFilter;
 import 'package:flutter/foundation.dart' show kIsWeb;
 import 'package:flutter/material.dart';
 import 'package:camera/camera.dart';
+import 'package:firebase_core/firebase_core.dart' show FirebaseException;
 import 'package:lucide_icons_flutter/lucide_icons.dart';
 import 'package:permission_handler/permission_handler.dart';
 import '../../services/face_recognition_service.dart';
@@ -265,7 +266,7 @@ class _FaceRecognitionScreenState extends State<FaceRecognitionScreen> {
         coords: coords,
         address: addr ?? widget.location,
       );
-      await _database.insertAttendance(record);
+      await _database.insertAttendance(record, isCheckIn: _isCheckIn);
 
       if (!mounted) return;
       setState(() {
@@ -286,7 +287,19 @@ class _FaceRecognitionScreenState extends State<FaceRecognitionScreen> {
         _faceDetected = false;
         _saveFailed = true;
       });
-      if (skipped) {
+      // The server refuses a check-in for another day than today, which
+      // happens when the phone's date or time is wrong. Trying again won't
+      // help, so say what to fix.
+      final refused =
+          (e is FirebaseException && e.code == 'permission-denied') ||
+          e is StateError;
+      if (refused) {
+        _fail(
+          'This ${_isCheckIn ? 'check-in' : 'check-out'} could not be saved. '
+          "Make sure your phone's date and time are set automatically, then "
+          'try again. If it keeps happening, ask your admin to record it.',
+        );
+      } else if (skipped) {
         _fail(
           'Could not save. Check your internet connection, then try again.',
         );

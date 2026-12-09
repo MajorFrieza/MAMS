@@ -2,6 +2,7 @@ import 'package:firebase_auth/firebase_auth.dart';
 import 'package:flutter/material.dart';
 import 'package:lucide_icons_flutter/lucide_icons.dart';
 
+import '../../models/attendance_record.dart';
 import '../../services/admin_data.dart';
 import '../../services/working_hours.dart';
 import '../../utils/formatters.dart';
@@ -87,9 +88,10 @@ class _MarkAttendanceDialogState extends State<_MarkAttendanceDialog> {
       setState(() {
         _exists = d != null;
         _existingManual = d?['manual'] == true;
-        _in = _parse(d?['checkInTime'] as String?);
-        _out = _parse(d?['checkOutTime'] as String?);
-        _status = (d?['status'] as String?) == 'Late' ? 'Late' : 'Present';
+        final shown = d == null ? null : AttendanceRecord.shownTimes(d);
+        _in = _parse(shown?.checkIn);
+        _out = _parse(shown?.checkOut);
+        _status = shown?.status == 'Late' ? 'Late' : 'Present';
         _note.text = (d?['manualNote'] ?? '').toString();
         _loading = false;
       });
