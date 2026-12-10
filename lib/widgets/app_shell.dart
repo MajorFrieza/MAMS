@@ -11,6 +11,7 @@ class ShellDestination {
     required this.title,
     required this.child,
     this.subtitle,
+    this.action,
   });
 
   final IconData icon;
@@ -22,6 +23,10 @@ class ShellDestination {
   final String title;
   final String? subtitle;
   final Widget child;
+
+  /// A button in the header for this page, e.g. "Monthly report". Shown with
+  /// its label on desktop and as an icon on phones.
+  final ({String label, IconData icon, VoidCallback onPressed})? action;
 }
 
 /// The MAMS logo. Its black strokes vanish on dark backgrounds, so pass
@@ -249,6 +254,21 @@ class _Header extends StatelessWidget {
               ],
             ),
           ),
+          if (destination.action case final action?) ...[
+            if (desktop)
+              OutlinedButton.icon(
+                onPressed: action.onPressed,
+                icon: Icon(action.icon, size: 18),
+                label: Text(action.label),
+              )
+            else
+              MamsIconButton(
+                icon: action.icon,
+                tooltip: action.label,
+                onPressed: action.onPressed,
+              ),
+            const SizedBox(width: MamsSpace.sm),
+          ],
           if (onNotifications != null)
             MamsIconButton(
               icon: LucideIcons.bell,

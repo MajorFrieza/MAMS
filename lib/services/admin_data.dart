@@ -5,6 +5,8 @@ import 'package:flutter/foundation.dart';
 
 import '../models/attendance_record.dart';
 import '../utils/formatters.dart';
+import 'attendance_month.dart';
+import 'month_data.dart';
 import 'session.dart';
 
 /// A staff member's profile (users/{uid} with role "staff").
@@ -18,6 +20,7 @@ class StaffMember {
     required this.annual,
     required this.compassionate,
     this.demo = false,
+    this.joined,
   });
 
   factory StaffMember.fromDoc(DocumentSnapshot<Map<String, dynamic>> doc) {
@@ -33,6 +36,7 @@ class StaffMember {
       annual: bal('Annual'),
       compassionate: bal('Compassionate'),
       demo: d['demo'] == true,
+      joined: joinedFrom(d),
     );
   }
 
@@ -46,6 +50,9 @@ class StaffMember {
 
   /// Part of the public demo (see Session.isDemo).
   final bool demo;
+
+  /// When the account was created, if the profile says.
+  final DateTime? joined;
 
   int balanceFor(String key) => key == 'Compassionate' ? compassionate : annual;
 }
@@ -375,6 +382,33 @@ class AdminData extends ChangeNotifier {
 
   CollectionReference<Map<String, dynamic>> _attendanceOf(String uid) =>
       FirebaseFirestore.instance.collection('users').doc(uid).collection('attendance');
+
+  /// Every staff member's records in [month], by uid.
+  Future<Map<String, List<DayRecord>>> monthRecords(DateTime month) async {
+    final first = DateTime(month.year, month.month);
+    final next = DateTime(month.year, month.month + 1);
+    final snap = await _demoOnly(FirebaseFirestore.instance.collectionGroup('attendance'))
+        .where('date', isGreaterThanOrEqualTo: Timestamp.fromDate(first))
+        .where('date', isLessThan: Timestamp.fromDate(next))
+        .get();
+    final byUid = <String, List<DayRecord>>{};
+    for (final doc in snap.docs) {
+      if (!_mine(doc) || doc.data()['date'] is! Timestamp) continue;
+      final uid = doc.reference.parent.parent?.id ?? '';
+      (byUid[uid] ??= []).add(dayRecordFrom(doc.data()));
+    }
+    return byUid;
+  }
+
+  /// Approved leave, by uid.
+  Map<String, List<LeaveSpan>> get approvedLeave {
+    final byUid = <String, List<LeaveSpan>>{};
+    for (final l in leaves) {
+      if (l.status != 'Approved' || l.start == null || l.end == null) continue;
+      (byUid[l.uid] ??= []).add(LeaveSpan(start: l.start!, end: l.end!, type: l.shortType));
+    }
+    return byUid;
+  }
 
   /// The record for [uid] on [day], if there is one.
   Future<DocumentSnapshot<Map<String, dynamic>>?> attendanceOn(String uid, DateTime day) async {

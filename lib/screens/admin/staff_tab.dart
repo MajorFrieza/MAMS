@@ -8,6 +8,7 @@ import '../../services/staff_admin.dart';
 import '../../widgets/attendance_row.dart' show EmptyState, DividedColumn;
 import '../../widgets/ui/ui.dart';
 import 'form_dialog.dart';
+import 'staff_month_screen.dart';
 
 /// Admin "Staff": every staff account with add, edit, password reset and
 /// remove.
@@ -55,6 +56,12 @@ class _StaffTabState extends State<StaffTab> {
       builder: (_) => _EditStaffDialog(staff: s),
     );
     if (saved == true && mounted) _toast('Saved ${s.name}\'s details.');
+  }
+
+  void _calendar(StaffMember s) {
+    Navigator.of(context).push(
+      MaterialPageRoute(builder: (_) => StaffMonthScreen(data: widget.data, staff: s)),
+    );
   }
 
   Future<void> _reset(StaffMember s) async {
@@ -148,6 +155,7 @@ class _StaffTabState extends State<StaffTab> {
                 _StaffRow(
                   staff: s,
                   onEdit: () => _edit(s),
+                  onCalendar: () => _calendar(s),
                   onReset: () => _reset(s),
                   onRemove: () => _remove(s),
                 ),
@@ -190,12 +198,14 @@ class _StaffRow extends StatelessWidget {
   const _StaffRow({
     required this.staff,
     required this.onEdit,
+    required this.onCalendar,
     required this.onReset,
     required this.onRemove,
   });
 
   final StaffMember staff;
   final VoidCallback onEdit;
+  final VoidCallback onCalendar;
   final VoidCallback onReset;
   final VoidCallback onRemove;
 
@@ -208,7 +218,7 @@ class _StaffRow extends StatelessWidget {
       builder: (context, constraints) {
         final wide = constraints.maxWidth >= 640;
         return InkWell(
-          onTap: onEdit,
+          onTap: onCalendar,
           borderRadius: BorderRadius.circular(MamsRadius.chip),
           child: Padding(
             padding: const EdgeInsets.symmetric(vertical: MamsSpace.md),
@@ -248,10 +258,12 @@ class _StaffRow extends StatelessWidget {
                   color: MamsColors.card,
                   onSelected: (v) => switch (v) {
                     'edit' => onEdit(),
+                    'calendar' => onCalendar(),
                     'reset' => onReset(),
                     _ => onRemove(),
                   },
                   itemBuilder: (_) => [
+                    _item('calendar', LucideIcons.calendarDays, 'Attendance calendar'),
                     _item('edit', LucideIcons.pencil, 'Edit details & leave'),
                     _item('reset', LucideIcons.keyRound, 'Send password reset'),
                     _item('remove', LucideIcons.trash2, 'Remove staff', danger: true),

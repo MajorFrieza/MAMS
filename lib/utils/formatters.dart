@@ -50,15 +50,26 @@ DateTime? parseClockTime(String? text) {
   }
 }
 
-/// "8h 12m" between two stored clock times, or null if either is missing.
-String? workedDuration(String? checkIn, String? checkOut) {
+/// Time between two stored clock times, or null if either is missing.
+Duration? workedTime(String? checkIn, String? checkOut) {
   final a = parseClockTime(checkIn);
   final b = parseClockTime(checkOut);
   if (a == null || b == null) return null;
   final diff = b.difference(a);
-  if (diff.isNegative) return null;
-  return '${diff.inHours}h ${diff.inMinutes % 60}m';
+  return diff.isNegative ? null : diff;
 }
+
+/// "8h 12m".
+String formatHours(Duration d) => '${d.inHours}h ${d.inMinutes % 60}m';
+
+/// "8h 12m" between two stored clock times, or null if either is missing.
+String? workedDuration(String? checkIn, String? checkOut) {
+  final diff = workedTime(checkIn, checkOut);
+  return diff == null ? null : formatHours(diff);
+}
+
+/// "December 2026".
+String formatMonthYear(DateTime d) => '${_months[d.month - 1]} ${d.year}';
 
 /// "just now", "5 min ago", "3 hours ago", "2 days ago", "1 week ago".
 String timeAgo(DateTime then) {

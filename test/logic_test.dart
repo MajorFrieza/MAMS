@@ -2,6 +2,8 @@ import 'package:cloud_firestore/cloud_firestore.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:mams/models/attendance_record.dart';
 import 'package:mams/services/attendance_database.dart';
+import 'package:mams/services/attendance_month.dart';
+import 'package:mams/services/month_report.dart';
 import 'package:mams/services/demo_data.dart';
 import 'package:mams/services/working_hours.dart';
 import 'package:mams/utils/formatters.dart';
@@ -203,6 +205,120 @@ void main() {
       expect(AttendanceRecord.idFor(DateTime.utc(2026, 12, 8, 16)), '2026-12-09');
       expect(AttendanceRecord.idFor(DateTime.utc(2026, 12, 8, 16).toLocal()), '2026-12-09');
       expect(AttendanceRecord.idFor(DateTime.utc(2026, 1, 4, 16), demo: true), 'demo-2026-01-05');
+    });
+  });
+
+  group('a month of attendance', () {
+    // December 2026: the 1st is a Tuesday, Sundays are closed.
+    final month = DateTime(2026, 12);
+    final today = DateTime(2026, 12, 10, 14);
+    final m = AttendanceMonth.build(
+      month: month,
+      records: [
+        DayRecord(day: DateTime(2026, 12, 1), status: 'Present', checkIn: '08:20 AM', checkOut: '05:35 PM'),
+        DayRecord(day: DateTime(2026, 12, 2), status: 'Late', checkIn: '09:05 AM', checkOut: '05:35 PM'),
+        DayRecord(day: DateTime(2026, 12, 9), status: 'Present', checkIn: '08:00 AM', manual: true),
+        DayRecord(day: DateTime(2026, 12, 10), status: 'Present', checkIn: '08:10 AM', faceSkipped: true),
+      ],
+      leave: [LeaveSpan(start: DateTime(2026, 12, 3), end: DateTime(2026, 12, 4), type: 'Annual')],
+      today: today,
+    );
+    DayKind kind(int day) => m.dayOf(DateTime(2026, 12, day))!.kind;
+
+    test('marks each day', () {
+      expect(m.days, hasLength(31));
+      expect(kind(1), DayKind.onTime);
+      expect(kind(2), DayKind.late);
+      expect(kind(3), DayKind.leave);
+      expect(m.dayOf(DateTime(2026, 12, 3))!.label, 'Annual leave');
+      expect(kind(5), DayKind.absent); // Saturday, a working day
+      expect(kind(6), DayKind.closed); // Sunday
+      expect(kind(10), DayKind.onTime); // today, checked in
+      expect(kind(11), DayKind.none); // still to come
+    });
+
+    test('today without a check-in is not absent yet', () {
+      final early = AttendanceMonth.build(month: month, records: const [], leave: const [], today: today);
+      expect(early.dayOf(DateTime(2026, 12, 10))!.kind, DayKind.none);
+      expect(early.dayOf(DateTime(2026, 12, 9))!.kind, DayKind.absent);
+    });
+
+    test('days before joining count for nothing', () {
+      final joined = AttendanceMonth.build(
+        month: month,
+        records: const [],
+        leave: const [],
+        today: today,
+        joined: DateTime(2026, 12, 8, 9, 30),
+      );
+      expect(joined.dayOf(DateTime(2026, 12, 7))!.kind, DayKind.none);
+      expect(joined.dayOf(DateTime(2026, 12, 8))!.kind, DayKind.absent);
+      expect(joined.summary.absent, 2); // the 8th and 9th
+    });
+
+    test('adds up the month', () {
+      final s = m.summary;
+      expect(s.onTime, 3);
+      expect(s.late, 1);
+      expect(s.leave, 2);
+      expect(s.absent, 3); // 5th, 7th and 8th
+      expect(s.worked, const Duration(hours: 17, minutes: 45));
+      expect(s.faceNotChecked, 1);
+      expect(s.byAdmin, 1);
+      expect(MonthReport.attendanceRate(s), '57%'); // 4 of 7, leave aside
+    });
+
+    test('booked leave shows ahead but counts once it comes', () {
+      final booked = AttendanceMonth.build(
+        month: month,
+        records: const [],
+        leave: [LeaveSpan(start: DateTime(2026, 12, 9), end: DateTime(2026, 12, 12), type: 'Annual')],
+        today: today,
+      );
+      expect(booked.dayOf(DateTime(2026, 12, 12))!.kind, DayKind.leave);
+      expect(booked.summary.leave, 2); // the 9th and today
+      expect(MonthReport.listedDays(booked).where((d) => d.kind == DayKind.leave), hasLength(2));
+    });
+
+    test('a past month counts every working day', () {
+      final nov = AttendanceMonth.build(month: DateTime(2026, 11), records: const [], leave: const [], today: today);
+      expect(nov.summary.absent, 25); // 30 days less 5 Sundays
+    });
+  });
+
+  group('monthly spreadsheet', () {
+    final report = MonthReport(
+      month: DateTime(2026, 12),
+      generated: DateTime(2026, 12, 10, 15),
+      rows: [
+        (
+          staff: const ReportStaff(name: 'Lim, Daniel', staffId: '=1002', department: 'Design'),
+          days: AttendanceMonth.build(
+            month: DateTime(2026, 12),
+            records: [DayRecord(day: DateTime(2026, 12, 1), status: 'Present', checkIn: '08:20 AM', checkOut: '05:35 PM')],
+            leave: const [],
+            today: DateTime(2026, 12, 3, 9),
+          ),
+        ),
+      ],
+    );
+
+    test('lists recorded days and absences, one row each', () {
+      final lines = report.toCsv().split('\r\n');
+      expect(lines.first, MonthReport.csvHeader.join(','));
+      expect(lines, hasLength(3)); // header, the 1st, absent on the 2nd
+      expect(lines[1], '2026-12-01,Tuesday,"Lim, Daniel",\'=1002,Design,On time,8:20 AM,5:35 PM,9.25,');
+      expect(lines[2], startsWith('2026-12-02,Wednesday,"Lim, Daniel"'));
+      expect(lines[2], contains('Absent'));
+    });
+
+    test('names the file after the month', () {
+      expect(report.fileName('csv'), 'MAMS attendance 2026-12.csv');
+    });
+
+    test('makes a PDF', () async {
+      final bytes = await report.toPdf();
+      expect(String.fromCharCodes(bytes.take(5)), '%PDF-');
     });
   });
 }

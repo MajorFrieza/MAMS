@@ -9,6 +9,7 @@ import '../../utils/formatters.dart';
 import '../../widgets/app_shell.dart';
 import 'approvals_tab.dart';
 import 'overview_tab.dart';
+import 'report_dialog.dart';
 import 'staff_tab.dart';
 
 /// Admin console: Overview, Approvals and Staff in the shared app shell.
@@ -80,6 +81,11 @@ class _AdminHomeScreenState extends State<AdminHomeScreen> {
               label: 'Overview',
               title: 'Attendance overview',
               subtitle: formatDayMonth(DateTime.now()),
+              action: (
+                label: 'Monthly report',
+                icon: LucideIcons.download,
+                onPressed: () => showReportDialog(context, _data),
+              ),
               child: _overview,
             ),
             ShellDestination(

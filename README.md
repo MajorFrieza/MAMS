@@ -19,7 +19,8 @@ The app is built with Flutter and runs on Android and in the browser from one co
 - Never stuck: if the phone's camera or face scan doesn't work, the popup says what to do in plain words. If trying again still fails, staff can check in without the scan; the admin sees it marked "face not checked".
 - Check-in only works within 150 m of the office, using the phone's GPS. The check allows for the phone's reported GPS accuracy, up to 50 m. On Android, a fake-location app is refused.
 - Check-ins after 8:30 AM (Malaysian time) are marked Late, going by the server's clock, so changing the phone's time changes nothing. Hours are Monday to Friday 8:30 AM – 5:30 PM, Saturday 8:30 AM – 12:30 PM, and closed on Sunday.
-- See this month's days present and late check-ins, the last week's notifications, and recent attendance, with the full history one tap away.
+- See this month's days present and late check-ins, the last week's notifications, and recent attendance.
+- A month calendar of their attendance: each day coloured on time, late, on leave or absent, with the month's totals, hours worked, and the times of any day they tap.
 - Apply for Annual or Compassionate leave, with an optional PDF or photo such as a medical certificate. Photos are shrunk on the phone before upload.
 - Follow each request from Pending to Approved or Rejected, with balances that show days left and days used this year.
 - Get notified in the app when a request is decided or a check-in was late.
@@ -28,6 +29,8 @@ The app is built with Flutter and runs on Android and in the browser from one co
 ### For admins
 
 - Watch today's attendance live: who is present, late, on leave or absent, with a chart for the week.
+- Download a monthly report as a PDF or a spreadsheet (CSV, opens in Excel or Google Sheets): days on time, late, on leave and absent, attendance rate and hours worked per staff member, then every day's check-in and check-out.
+- Open any staff member's attendance calendar from the Staff list, and correct any day from it.
 - Approve or reject leave. Approving takes the days off the staff member's balance in the same step, and only if the request is still pending and the balance covers it.
 - Open any attachment, including PDFs, in the app.
 - See which check-ins had no face scan ("face not checked" in Today's check-ins).
@@ -60,13 +63,21 @@ Taken from the live demo, using the demo accounts.
 
 ![Staff profile card beside the working hours for each day](docs/screenshots/staff-profile.png)
 
-**Attendance overview.** Today's numbers, the week's chart, and the live list of check-ins.
+**Attendance overview.** Today's numbers, the week's chart, the live list of check-ins, and the monthly report button.
 
 ![Admin overview with staff, present, late and on-leave counts, a weekly bar chart and today's check-ins](docs/screenshots/admin-overview.png)
 
 **Leave approvals.** Each request with its dates, reason and what the balance will be after approval.
 
 ![Admin leave approvals with two pending requests and Approve and Reject buttons](docs/screenshots/admin-approvals.png)
+
+**Monthly report.** Pick a month and download it as a PDF or a spreadsheet.
+
+![Monthly report dialog with a month picker and Download PDF and Download spreadsheet buttons](docs/screenshots/monthly-report.png)
+
+**Attendance calendar.** Each staff member's month at a glance, with the chosen day's times and an Edit this day button.
+
+![Staff attendance calendar for December with on-time, late and leave days coloured, the month's totals and the details of a late day](docs/screenshots/staff-calendar.png)
 
 **Mark attendance.** Tap anyone in Today's check-ins to record or correct their day by hand.
 
@@ -169,6 +180,7 @@ firebase deploy --only firestore:rules,firestore:indexes --project mams-3c84e
 - **A demo that is safe to make public:** Demo profiles and their records carry `demo: true`. The rules treat the demo admin as a different role: it can only query and change demo records, and can't create, reset or remove accounts. Real staff can't mark their data as demo, and demo staff can't unmark it.
 - **A demo that stays current without a server:** When a demo account signs in, the app fills in that month's missing attendance, keeps two leave requests waiting, and tops up used-up balances (`lib/services/demo_data.dart`). Records are generated from the staff member and the date, so every visitor sees the same history, and only the first visitor of the day writes.
 - **Times the phone can't fake:** A check-in or check-out stores the server's time (`checkInAt`, `checkOutAt`), which the rules require, and the app shows that time and works out Late from it. Staff can only write today's record, under one fixed ID per Malaysian day (`2026-12-09`), so a day can't be recorded twice. A check-out can only add the check-out once; it can't change the check-in, the status or the date, and past days can't be changed at all. Corrections go through an admin, which is marked on the record. Staff can't edit their own profile.
+- **One set of month rules for the calendar and the report:** `lib/services/attendance_month.dart` decides what each day was (on time, late, leave, absent, closed) and adds up the month, with no Firebase code, so it is unit-tested. The calendars and both report formats use it, so they always agree. Absences count only once a day has passed, and days before a staff member joined don't count. The spreadsheet guards against cells that a spreadsheet would run as formulas.
 - **A fallback that can't be abused quietly:** Checking in without a face scan still needs the office range check, and tags the record `faceSkipped`. The rules let staff add that tag but never remove it, so the admin always sees it.
 - **Face detection in the browser:** The browser version uses Google MediaPipe's face detector, which runs on the phone itself; no picture leaves the device. Its files are served with the app (`web/mediapipe`) rather than from a public CDN, which was slow from Malaysia, and load only when the face scan opens.
 - **Malaysian time without a timezone library:** Office hours and lateness use `malaysiaNow()` (UTC+8). Loading full timezone data blocked the UI thread on start-up and froze the app on some phones.

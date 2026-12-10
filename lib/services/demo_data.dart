@@ -88,9 +88,9 @@ class DemoData {
         .collection('attendance')
         .where('date', isGreaterThanOrEqualTo: _midnight(from))
         .get();
-    final have = <DateTime>{
+    final have = <DateTime, QueryDocumentSnapshot<Map<String, dynamic>>>{
       for (final d in existing.docs)
-        if (d.data()['date'] is Timestamp) _myDay(_toMalaysia((d.data()['date'] as Timestamp).toDate())),
+        if (d.data()['date'] is Timestamp) _myDay(_toMalaysia((d.data()['date'] as Timestamp).toDate())): d,
     };
 
     final leave = await userRef.collection('leaveRequests').where('status', isEqualTo: 'Approved').get();
@@ -103,12 +103,31 @@ class DemoData {
     final batch = _db.batch();
     var writes = 0;
     for (var day = from; !day.isAfter(today); day = DateTime.utc(day.year, day.month, day.day + 1)) {
-      if (have.contains(day) || onLeave(day)) continue;
       final plan = planFor(uid, day);
-      if (plan == null) continue;
+      final checkOut = plan == null
+          ? null
+          : DateTime.utc(day.year, day.month, day.day, plan.outHour, plan.outMinute);
+      final had = have[day];
+      if (had != null) {
+        // A made-up day filled in during the morning gets its check-out once
+        // the time has passed. Days a visitor checked in themselves are left.
+        final d = had.data();
+        if (plan != null &&
+            checkOut != null &&
+            !checkOut.isAfter(now) &&
+            d['checkOutTime'] == null &&
+            d['faceImagePath'] == 'demo') {
+          batch.update(had.reference, {
+            'checkOutTime': formatClockTime(plan.outHour, plan.outMinute),
+            'updatedAt': FieldValue.serverTimestamp(),
+          });
+          writes++;
+        }
+        continue;
+      }
+      if (plan == null || checkOut == null || onLeave(day)) continue;
       final checkIn = DateTime.utc(day.year, day.month, day.day, plan.inHour, plan.inMinute);
       if (checkIn.isAfter(now)) continue; // Not there yet today.
-      final checkOut = DateTime.utc(day.year, day.month, day.day, plan.outHour, plan.outMinute);
       // One fixed ID per day, so two visitors filling in at once write the
       // same record instead of two.
       final id = 'demo-${day.year}-${'${day.month}'.padLeft(2, '0')}-${'${day.day}'.padLeft(2, '0')}';

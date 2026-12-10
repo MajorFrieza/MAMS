@@ -15,10 +15,11 @@ Future<String?> showMarkAttendanceDialog(
   BuildContext context, {
   required AdminData data,
   required StaffMember staff,
+  DateTime? day,
 }) {
   return showDialog<String>(
     context: context,
-    builder: (_) => _MarkAttendanceDialog(data: data, staff: staff),
+    builder: (_) => _MarkAttendanceDialog(data: data, staff: staff, day: day),
   );
 }
 
@@ -26,10 +27,13 @@ Future<String?> showMarkAttendanceDialog(
 /// when the face check-in couldn't be used (phone broken, out of battery,
 /// camera fault). The record is flagged `manual` with who marked it.
 class _MarkAttendanceDialog extends StatefulWidget {
-  const _MarkAttendanceDialog({required this.data, required this.staff});
+  const _MarkAttendanceDialog({required this.data, required this.staff, this.day});
 
   final AdminData data;
   final StaffMember staff;
+
+  /// The day to open on; today if not given.
+  final DateTime? day;
 
   @override
   State<_MarkAttendanceDialog> createState() => _MarkAttendanceDialogState();
@@ -39,7 +43,15 @@ class _MarkAttendanceDialogState extends State<_MarkAttendanceDialog> {
   final _formKey = GlobalKey<FormState>();
   final _note = TextEditingController();
 
-  late DateTime _day = _today;
+  late DateTime _day = _clamp(widget.day ?? _today);
+
+  /// The date picker offers the last 90 days.
+  static DateTime _clamp(DateTime day) {
+    final d = DateTime(day.year, day.month, day.day);
+    final earliest = _today.subtract(const Duration(days: 90));
+    return d.isAfter(_today) ? _today : (d.isBefore(earliest) ? earliest : d);
+  }
+
   TimeOfDay? _in;
   TimeOfDay? _out;
   String _status = 'Present';
