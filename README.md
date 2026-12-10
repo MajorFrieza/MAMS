@@ -4,7 +4,7 @@
 
 **Live demo:** <https://majorfrieza.github.io/MAMS/>. On the sign-in screen, tap **Demo staff** or **Demo admin** to explore with sample staff and records. No sign-up is needed.
 
-![A tour of the app: signing in, the staff Clock in screen, leave, profile, the admin overview, leave approvals, marking attendance by hand, and the staff list](docs/demo.gif)
+![A tour of the app: signing in, the staff Clock in screen, the attendance calendar, leave, profile, the admin overview, the monthly report, leave approvals, a staff member's calendar, marking attendance by hand, and the staff list](docs/demo.gif)
 
 Staff check in and out on their phone with a face scan, and only within range of the office. Check-ins after the start time are marked Late automatically. Staff apply for leave with an optional medical certificate. Admins see the day's attendance live, approve leave, correct attendance by hand, and manage staff accounts.
 
