@@ -10,6 +10,7 @@ import '../../widgets/app_shell.dart';
 import 'approvals_tab.dart';
 import 'overview_tab.dart';
 import 'report_dialog.dart';
+import 'settings_tab.dart';
 import 'staff_tab.dart';
 
 /// Admin console: Overview, Approvals and Staff in the shared app shell.
@@ -28,6 +29,7 @@ class _AdminHomeScreenState extends State<AdminHomeScreen> {
   late final _overview = OverviewTab(data: _data);
   late final _approvals = ApprovalsTab(data: _data);
   late final _staff = StaffTab(data: _data);
+  late final _settings = SettingsTab(data: _data);
 
   @override
   void initState() {
@@ -80,6 +82,7 @@ class _AdminHomeScreenState extends State<AdminHomeScreen> {
               icon: LucideIcons.layoutDashboard,
               label: 'Overview',
               title: 'Attendance overview',
+              shortTitle: 'Overview',
               subtitle: formatDayMonth(DateTime.now()),
               action: (
                 label: 'Monthly report',
@@ -101,6 +104,13 @@ class _AdminHomeScreenState extends State<AdminHomeScreen> {
               title: 'Staff',
               subtitle: '$staffCount active account${staffCount == 1 ? '' : 's'}',
               child: _staff,
+            ),
+            ShellDestination(
+              icon: LucideIcons.settings,
+              label: 'Settings',
+              title: 'Settings',
+              subtitle: 'Office, hours and public holidays',
+              child: _settings,
             ),
           ],
         );

@@ -3,6 +3,7 @@ import 'package:firebase_auth/firebase_auth.dart';
 import 'package:flutter/material.dart';
 import 'package:lucide_icons_flutter/lucide_icons.dart';
 
+import '../../services/office_settings.dart';
 import '../../services/working_hours.dart';
 import '../../utils/formatters.dart';
 import '../../widgets/attendance_row.dart' show EmptyState, DividedColumn;
@@ -156,6 +157,30 @@ class _ProfileScreenState extends State<ProfileScreen> {
     );
   }
 
+  /// The next few public holidays, if the admin has added any.
+  List<Widget> _upcomingHolidays() {
+    final now = DateTime.now();
+    final today = DateTime(now.year, now.month, now.day);
+    final next = OfficeSettings.current.value.holidays.where((h) => !h.date.isBefore(today)).take(4).toList();
+    if (next.isEmpty) return const [];
+    final muted = MamsText.body(size: 13, weight: FontWeight.w400, color: MamsColors.mutedText);
+    return [
+      const SizedBox(height: MamsSpace.lg),
+      Text('Upcoming public holidays', style: MamsText.body(weight: FontWeight.w600)),
+      const SizedBox(height: MamsSpace.xs),
+      for (final h in next)
+        Padding(
+          padding: const EdgeInsets.symmetric(vertical: 4),
+          child: Row(
+            children: [
+              Expanded(child: Text(h.name, style: MamsText.body(weight: FontWeight.w400))),
+              Text(formatShortDate(h.date), style: muted),
+            ],
+          ),
+        ),
+    ];
+  }
+
   Widget _hoursPanel() {
     return MamsPanel(
       title: 'Working hours',
@@ -186,6 +211,7 @@ class _ProfileScreenState extends State<ProfileScreen> {
                 ),
             ],
           ),
+          ..._upcomingHolidays(),
           const SizedBox(height: MamsSpace.lg),
           Container(
             padding: const EdgeInsets.all(MamsSpace.md),

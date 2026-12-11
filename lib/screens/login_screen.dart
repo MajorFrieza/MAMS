@@ -5,6 +5,7 @@ import 'package:lucide_icons_flutter/lucide_icons.dart';
 
 import '../config/app_config.dart';
 import '../services/demo_data.dart';
+import '../services/office_settings.dart';
 import '../services/session.dart';
 import '../widgets/app_shell.dart' show MamsLogo;
 import '../widgets/ui/ui.dart';
@@ -116,6 +117,8 @@ class _LoginScreenState extends State<LoginScreen> {
       final resolvedRole = storedRole.trim();
       Session.role = resolvedRole.toLowerCase();
       Session.isDemo = userDoc.data()?['demo'] == true;
+      // Office hours and holidays, before anything works out late or absent.
+      await OfficeSettings.load(demo: Session.isDemo).timeout(const Duration(seconds: 8), onTimeout: () {});
       // Demo accounts fill in today's sample data before the console opens.
       await DemoData.prepare().timeout(
         const Duration(seconds: 8),
@@ -360,7 +363,10 @@ class _DemoBox extends StatelessWidget {
                 child: OutlinedButton.icon(
                   onPressed: enabled ? onStaff : null,
                   icon: const Icon(LucideIcons.userRound, size: 16),
-                  label: const Text('Demo staff', maxLines: 1, softWrap: false),
+                  label: const FittedBox(
+                    fit: BoxFit.scaleDown,
+                    child: Text('Demo staff', maxLines: 1, softWrap: false),
+                  ),
                   style: _demoButtonStyle,
                 ),
               ),
@@ -369,7 +375,10 @@ class _DemoBox extends StatelessWidget {
                 child: OutlinedButton.icon(
                   onPressed: enabled ? onAdmin : null,
                   icon: const Icon(LucideIcons.shieldCheck, size: 16),
-                  label: const Text('Demo admin', maxLines: 1, softWrap: false),
+                  label: const FittedBox(
+                    fit: BoxFit.scaleDown,
+                    child: Text('Demo admin', maxLines: 1, softWrap: false),
+                  ),
                   style: _demoButtonStyle,
                 ),
               ),

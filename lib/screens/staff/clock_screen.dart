@@ -5,7 +5,7 @@ import 'package:flutter/material.dart';
 import 'package:geolocator/geolocator.dart';
 import 'package:lucide_icons_flutter/lucide_icons.dart';
 
-import '../../config/app_config.dart';
+import '../../services/office_settings.dart';
 import '../../models/attendance_record.dart';
 import '../../services/attendance_database.dart';
 import '../../services/face_recognition_service.dart';
@@ -193,7 +193,7 @@ class _ClockScreenState extends State<ClockScreen> {
       // Get current location. Browsers can't turn coordinates into an
       // address, and the geofence just confirmed the office.
       final location = kIsWeb
-          ? AppConfig.officeName
+          ? OfficeSettings.current.value.name
           : await LocationService.instance.getCurrentAddressString() ??
                 await LocationService.instance.getCurrentLocationString();
 
@@ -284,17 +284,17 @@ class _ClockScreenState extends State<ClockScreen> {
       final distance = Geolocator.distanceBetween(
         pos.latitude,
         pos.longitude,
-        AppConfig.officeLat,
-        AppConfig.officeLng,
+        OfficeSettings.current.value.lat,
+        OfficeSettings.current.value.lng,
       );
       // GPS is rarely exact, especially indoors. Give credit for the phone's
       // reported accuracy, capped so nobody can check in from far away.
       final accuracy = pos.accuracy.isFinite ? pos.accuracy : 0.0;
-      final leeway = accuracy.clamp(0.0, AppConfig.maxGpsLeewayMeters);
-      final allowed = distance - leeway <= AppConfig.checkInRadiusMeters;
+      final leeway = accuracy.clamp(0.0, OfficeSettings.current.value.gpsLeeway);
+      final allowed = distance - leeway <= OfficeSettings.current.value.radius;
       debugPrint(
         'Geofence check -> device: (${pos.latitude}, ${pos.longitude}), '
-        'office: (${AppConfig.officeLat}, ${AppConfig.officeLng}), distance: ${distance.toStringAsFixed(1)}m, '
+        'office: (${OfficeSettings.current.value.lat}, ${OfficeSettings.current.value.lng}), distance: ${distance.toStringAsFixed(1)}m, '
         'accuracy: ±${accuracy.toStringAsFixed(1)}m, allowed: $allowed',
       );
       if (!mounted) return;
@@ -305,7 +305,7 @@ class _ClockScreenState extends State<ClockScreen> {
             ? 'Within office geofence'
             : 'You are about ${distance.round()} m from the office '
                   '(GPS accuracy ±${accuracy.round()} m). Move within '
-                  '${AppConfig.checkInRadiusMeters.round()} m, or step outside or near a '
+                  '${OfficeSettings.current.value.radius.round()} m, or step outside or near a '
                   'window for a better signal, then tap Retry.';
         _checkingGeo = false;
       });
@@ -565,7 +565,7 @@ class _HeroCard extends StatelessWidget {
       builder: (context, constraints) {
         // Tailwind's "sm" breakpoint, applied to the card's own width.
         final sm = constraints.maxWidth >= 560;
-        final hoursToday = WorkingHours.getFormattedHours(malaysiaNow().weekday);
+        final hoursToday = WorkingHours.describeDay(malaysiaNow());
         return InkSurface(
           radius: MamsRadius.hero,
           padding: EdgeInsets.all(sm ? MamsSpace.xxxl : MamsSpace.xxl),
@@ -616,11 +616,11 @@ class _HeroCard extends StatelessWidget {
       return const _InfoText(icon: LucideIcons.mapPin, text: 'Checking location…');
     }
     if (s._geoAllowed) {
-      return const _InfoText(icon: LucideIcons.mapPin, text: '${AppConfig.officeName} · in range');
+      return _InfoText(icon: LucideIcons.mapPin, text: '${OfficeSettings.current.value.name} · in range');
     }
     return _InfoText(
       icon: LucideIcons.mapPinOff,
-      text: s._geoNoFix ? 'Location off' : '${AppConfig.officeName} · out of range',
+      text: s._geoNoFix ? 'Location off' : '${OfficeSettings.current.value.name} · out of range',
       warn: true,
     );
   }

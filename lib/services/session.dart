@@ -3,6 +3,7 @@ import 'package:firebase_auth/firebase_auth.dart';
 import 'package:flutter/material.dart';
 
 import 'demo_data.dart';
+import 'office_settings.dart';
 
 /// Who is signed in: their role and whether they are a public demo account.
 ///
@@ -35,12 +36,14 @@ class Session {
     }
     role = r.trim().toLowerCase();
     isDemo = data?['demo'] == true;
+    await OfficeSettings.load(demo: isDemo);
     return true;
   }
 
   static void clear() {
     role = null;
     isDemo = false;
+    OfficeSettings.current.value = OfficeSettings.defaults;
   }
 
   /// Extra fields for a new record, so demo records carry the demo flag.

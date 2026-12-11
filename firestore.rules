@@ -224,6 +224,30 @@ service cloud.firestore {
       }
     }
 
+    // The office's settings: name, location, check-in range, hours and
+    // public holidays. Everyone signed in reads them; only an admin changes
+    // them. The demo has its own copy, which the demo admin may change, so
+    // trying the demo never touches the real office.
+    match /settings/{id} {
+      allow read: if signedIn();
+      allow write: if validSettings() && (
+        (id == 'office' && isAdmin())
+        || (id == 'demo' && (isAdmin() || isDemoAdmin()))
+      );
+    }
+
+    function validSettings() {
+      let s = request.resource.data;
+      return s.keys().hasOnly(['name', 'lat', 'lng', 'radius', 'hours', 'holidays', 'updatedAt', 'updatedBy'])
+        && s.name is string && s.name.size() > 0 && s.name.size() <= 80
+        && s.lat is number && s.lat >= -90 && s.lat <= 90
+        && s.lng is number && s.lng >= -180 && s.lng <= 180
+        && s.radius is number && s.radius >= 20 && s.radius <= 5000
+        && s.hours is map && s.hours.keys().hasOnly(['1', '2', '3', '4', '5', '6', '7'])
+        && s.holidays is list && s.holidays.size() <= 200
+        && s.updatedAt == request.time;
+    }
+
     // Admin approvals screen lists every staff member's leave requests.
     // The demo admin's queries must ask for demo records only.
     match /{path=**}/leaveRequests/{requestId} {

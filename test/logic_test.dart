@@ -4,6 +4,7 @@ import 'package:mams/models/attendance_record.dart';
 import 'package:mams/services/attendance_database.dart';
 import 'package:mams/services/attendance_month.dart';
 import 'package:mams/services/month_report.dart';
+import 'package:mams/services/office_settings.dart';
 import 'package:mams/services/demo_data.dart';
 import 'package:mams/services/working_hours.dart';
 import 'package:mams/utils/formatters.dart';
@@ -319,6 +320,69 @@ void main() {
     test('makes a PDF', () async {
       final bytes = await report.toPdf();
       expect(String.fromCharCodes(bytes.take(5)), '%PDF-');
+    });
+  });
+
+  group('office settings', () {
+    test('read back what was saved', () {
+      final s = OfficeSettings.defaults.copyWith(
+        name: 'Kuching branch',
+        radius: 200,
+        hours: {...OfficeSettings.defaults.hours, 6: null},
+        holidays: [Holiday(DateTime(2026, 12, 25), 'Christmas Day')],
+      );
+      expect(OfficeSettings.fromMap(s.toMap()), s);
+    });
+
+    test('missing or broken values fall back to the defaults', () {
+      expect(OfficeSettings.fromMap(null), OfficeSettings.defaults);
+      final s = OfficeSettings.fromMap({
+        'name': '  ',
+        'radius': 'far',
+        'holidays': [
+          {'date': 'not a date', 'name': 'x'},
+          {'date': '2026-12-25', 'name': ''},
+        ],
+      });
+      expect(s.name, OfficeSettings.defaults.name);
+      expect(s.radius, OfficeSettings.defaults.radius);
+      expect(s.holidays, isEmpty);
+      expect(s.hours, OfficeSettings.defaults.hours);
+    });
+  });
+
+  group('public holidays', () {
+    setUp(() {
+      OfficeSettings.current.value = OfficeSettings.defaults.copyWith(
+        holidays: [Holiday(DateTime(2026, 12, 25), 'Christmas Day')],
+      );
+    });
+    tearDown(() => OfficeSettings.current.value = OfficeSettings.defaults);
+
+    test('close the office for the day', () {
+      expect(WorkingHours.isWorkingDay(DateTime(2026, 12, 25)), isFalse);
+      expect(WorkingHours.isWorkingDay(DateTime(2026, 12, 24)), isTrue);
+      expect(WorkingHours.describeDay(DateTime(2026, 12, 25)), 'Closed for Christmas Day');
+      expect(WorkingHours.workingDaysSoFar(DateTime(2026, 12, 31)), 26); // 27 working days less Christmas
+    });
+
+    test("aren't absences, and coming in isn't late", () {
+      final m = AttendanceMonth.build(month: DateTime(2026, 12), records: const [], leave: const [], today: DateTime(2026, 12, 31));
+      final christmas = m.dayOf(DateTime(2026, 12, 25))!;
+      expect(christmas.kind, DayKind.holiday);
+      expect(christmas.label, 'Christmas Day');
+      expect(m.summary.absent, 25); // the 31st is today, not over yet
+      expect(m.summary.workingDays, 25);
+      expect(WorkingHours.determineStatus(checkInTime: DateTime(2026, 12, 25, 10), weekday: 5), 'Present');
+    });
+
+    test('changed hours decide lateness', () {
+      OfficeSettings.current.value = OfficeSettings.defaults.copyWith(
+        hours: {...OfficeSettings.defaults.hours, 3: const DayHours(540, 1080)}, // Wednesday 9 to 6
+      );
+      expect(WorkingHours.determineStatus(checkInTime: DateTime(2026, 12, 9, 8, 50), weekday: 3), 'Present');
+      expect(WorkingHours.determineStatus(checkInTime: DateTime(2026, 12, 9, 9, 1), weekday: 3), 'Late');
+      expect(WorkingHours.getFormattedHours(3), '9:00 AM – 6:00 PM');
     });
   });
 }

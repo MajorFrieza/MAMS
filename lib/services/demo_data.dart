@@ -4,7 +4,7 @@ import 'package:cloud_firestore/cloud_firestore.dart';
 import 'package:firebase_auth/firebase_auth.dart';
 import 'package:flutter/foundation.dart';
 
-import '../config/app_config.dart';
+import 'office_settings.dart';
 import '../utils/formatters.dart';
 import 'session.dart';
 import 'working_hours.dart';
@@ -138,7 +138,7 @@ class DemoData {
         'status': WorkingHours.determineStatus(checkInTime: checkIn, weekday: day.weekday),
         'faceImagePath': 'demo',
         'locationCoords': null,
-        'locationAddress': '${AppConfig.officeName} (demo)',
+        'locationAddress': '${OfficeSettings.current.value.name} (demo)',
         'demo': true,
         'createdAt': FieldValue.serverTimestamp(),
         'updatedAt': FieldValue.serverTimestamp(),
@@ -153,7 +153,7 @@ class DemoData {
   @visibleForTesting
   static DemoDayPlan? planFor(String uid, DateTime day) {
     final hours = WorkingHours.getHoursForDay(day.weekday);
-    if (hours == null) return null;
+    if (hours == null || !WorkingHours.isWorkingDay(day)) return null;
     final rnd = Random(_seed('$uid-${day.year}-${day.month}-${day.day}'));
     final roll = rnd.nextDouble();
     if (roll < 0.05) return null; // Absent.
@@ -188,7 +188,7 @@ class DemoData {
     final now = DateTime.now();
     final pick = _reasons[(_seed(staff.id) + index + now.day) % _reasons.length];
     var start = DateTime(now.year, now.month, now.day + 7 + index * 3);
-    while (WorkingHours.getHoursForDay(start.weekday) == null) {
+    while (!WorkingHours.isWorkingDay(start)) {
       start = start.add(const Duration(days: 1));
     }
     final days = pick.$1 == 'Compassionate Leave' ? 1 : 2;

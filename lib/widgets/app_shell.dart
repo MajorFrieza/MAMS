@@ -12,6 +12,7 @@ class ShellDestination {
     required this.child,
     this.subtitle,
     this.action,
+    this.shortTitle,
   });
 
   final IconData icon;
@@ -21,6 +22,9 @@ class ShellDestination {
 
   /// Page title shown in the header, e.g. "Hi, Aisyah".
   final String title;
+
+  /// A shorter title for phones, where the header is narrow.
+  final String? shortTitle;
   final String? subtitle;
   final Widget child;
 
@@ -237,7 +241,9 @@ class _Header extends StatelessWidget {
               mainAxisSize: MainAxisSize.min,
               children: [
                 Text(
-                  destination.title,
+                  desktop
+                      ? destination.title
+                      : (destination.shortTitle ?? destination.title),
                   style: MamsText.display(size: desktop ? 24 : 20),
                   overflow: TextOverflow.ellipsis,
                 ),

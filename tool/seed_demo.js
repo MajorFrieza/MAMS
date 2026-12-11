@@ -75,6 +75,7 @@ function value(v) {
   if (typeof v === 'boolean') return { booleanValue: v };
   if (typeof v === 'number') return Number.isInteger(v) ? { integerValue: String(v) } : { doubleValue: v };
   if (v instanceof Date) return { timestampValue: v.toISOString() };
+  if (Array.isArray(v)) return { arrayValue: { values: v.map(value) } };
   if (typeof v === 'object') return { mapValue: { fields: fields(v) } };
   return { stringValue: String(v) };
 }
@@ -208,5 +209,28 @@ async function leave(uid, staffName, id, { type, start, end, reason, status, app
   let removed = 0;
   for (const uid of [aina.uid, ...SAMPLE_STAFF.map((s) => s.uid)]) removed += await removeDuplicateAttendance(uid);
   console.log(`attendance ${removed} repeated or misdated day(s) fixed`);
+  // The demo office's own settings (the real office's are never touched):
+  // usual hours and a few fixed-date public holidays, so the calendars show
+  // one. The demo admin can change them in Settings.
+  const year = new Date().getFullYear();
+  const hours = { start: 510, end: 1050 };
+  await setDoc('settings/demo', {
+    name: 'Main office',
+    lat: 1.465184,
+    lng: 110.4279995,
+    radius: 150,
+    hours: { 1: hours, 2: hours, 3: hours, 4: hours, 5: hours, 6: { start: 510, end: 750 }, 7: null },
+    holidays: [
+      [`${year}-05-01`, 'Labour Day'],
+      [`${year}-08-31`, 'National Day'],
+      [`${year}-09-16`, 'Malaysia Day'],
+      [`${year}-12-25`, 'Christmas Day'],
+      [`${year + 1}-01-01`, "New Year's Day"],
+    ].map(([date, name]) => ({ date, name })),
+    updatedAt: new Date(),
+    updatedBy: 'Demo setup',
+  });
+  console.log('settings  demo office hours and holidays reset');
+
   console.log(`\nDone. Demo password for both accounts: ${PASSWORD}`);
 })().catch((e) => { console.error(e.message || e); process.exit(1); });

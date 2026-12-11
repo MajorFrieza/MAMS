@@ -24,13 +24,14 @@ The app is built with Flutter and runs on Android and in the browser from one co
 - Apply for Annual or Compassionate leave, with an optional PDF or photo such as a medical certificate. Photos are shrunk on the phone before upload.
 - Follow each request from Pending to Approved or Rejected, with balances that show days left and days used this year.
 - Get notified in the app when a request is decided or a check-in was late.
-- View the staff profile and the office's working hours.
+- View the staff profile, the office's working hours and the next public holidays.
 
 ### For admins
 
 - Watch today's attendance live: who is present, late, on leave or absent, with a chart for the week.
 - Download a monthly report as a PDF or a spreadsheet (CSV, opens in Excel or Google Sheets): days on time, late, on leave and absent, attendance rate and hours worked per staff member, then every day's check-in and check-out.
 - Open any staff member's attendance calendar from the Staff list, and correct any day from it.
+- Run the office from Settings: its name, its location (typed in, or taken from where the admin is standing), the check-in range, opening hours for each day, and public holidays. Holidays show on every calendar and never count as absences. In the demo, Settings changes only the demo office.
 - Approve or reject leave. Approving takes the days off the staff member's balance in the same step, and only if the request is still pending and the balance covers it.
 - Open any attachment, including PDFs, in the app.
 - See which check-ins had no face scan ("face not checked" in Today's check-ins).
@@ -82,6 +83,10 @@ Taken from the live demo, using the demo accounts.
 **Mark attendance.** Tap anyone in Today's check-ins to record or correct their day by hand.
 
 ![Mark attendance dialog with date, check-in and check-out times, status and a note](docs/screenshots/mark-attendance.png)
+
+**Settings.** The office's name, location and check-in range, opening hours for each day, and public holidays.
+
+![Admin settings with the office name, location and check-in range, office hours for each day, and a list of public holidays](docs/screenshots/admin-settings.png)
 
 **Staff accounts.** Every account with its ID, department, email and leave balances.
 
@@ -155,9 +160,9 @@ On Windows the emulator sometimes keeps running after the tests finish. If the n
 
 GitHub Actions runs all three on every push to `main` and only deploys when they pass (`.github/workflows/deploy-web.yml`).
 
-### Office location
+### Office settings
 
-The office's name, coordinates and check-in radius are set in `lib/config/app_config.dart`, and office hours in `lib/services/working_hours.dart`. The most reliable way to get the coordinates is to stand in the office with the app running in debug mode and copy the `device:` values from the `Geofence check` line in the debug console.
+An admin sets the office's name, location, check-in range, hours and public holidays in the console's Settings tab; they are stored in `settings/office`. Until they are saved, the app uses the defaults in `lib/config/app_config.dart` (and 8:30 AM to 5:30 PM, Saturday to 12:30 PM). The easiest way to set the location is to stand in the office and tap "Use this device's location".
 
 ### Demo data
 
@@ -190,6 +195,6 @@ firebase deploy --only firestore:rules,firestore:indexes --project mams-3c84e
 
 - The office range check runs in the app. The rules can't confirm where a phone really is, so a modified app could still send a false location. Each record keeps the coordinates the phone reported.
 - Face check-in uses face *detection*: it confirms a live face is in front of the camera, but does not recognise whose face it is. The office geofence and the staff member's own sign-in are what tie a check-in to a person.
-- The office location and hours are set in code (`lib/config/app_config.dart`), not from the admin console. One deployment serves one office.
+- One deployment serves one office. Changing the office hours also changes how past days show (for example, which were late).
 - Notifications appear in the app; there are no push notifications.
 - Leave types are Annual and Compassionate, counted in calendar days.

@@ -11,6 +11,9 @@ enum DayKind {
   /// The office is closed (Sunday).
   closed,
 
+  /// A public holiday.
+  holiday,
+
   /// Nothing to show: still to come, today before a check-in, or before the
   /// staff member joined.
   none,
@@ -57,7 +60,7 @@ class LeaveSpan {
 
 /// One day in the month, worked out from the records and leave.
 class DayMark {
-  const DayMark({required this.day, required this.kind, this.record, this.leaveType});
+  const DayMark({required this.day, required this.kind, this.record, this.leaveType, this.holidayName});
 
   final DateTime day;
   final DayKind kind;
@@ -65,6 +68,9 @@ class DayMark {
 
   /// Set when [kind] is [DayKind.leave].
   final String? leaveType;
+
+  /// Set when [kind] is [DayKind.holiday].
+  final String? holidayName;
 
   Duration? get worked => workedTime(record?.checkIn, record?.checkOut);
 
@@ -75,6 +81,7 @@ class DayMark {
     DayKind.leave => '${leaveType ?? 'On'} leave',
     DayKind.absent => 'Absent',
     DayKind.closed => 'Closed',
+    DayKind.holiday => holidayName ?? 'Public holiday',
     DayKind.none => '',
   };
 }
@@ -140,9 +147,12 @@ class AttendanceMonth {
     for (var d = first; d.month == first.month; d = DateTime(d.year, d.month, d.day + 1)) {
       final record = byDay[d];
       final onLeave = leaveList.where((l) => l.covers(d)).firstOrNull;
+      final holiday = WorkingHours.holidayOn(d);
       final DayKind kind;
       if (record != null) {
         kind = record.isLate ? DayKind.late : DayKind.onTime;
+      } else if (holiday != null) {
+        kind = DayKind.holiday;
       } else if (WorkingHours.getHoursForDay(d.weekday) == null) {
         kind = DayKind.closed;
       } else if (onLeave != null) {
@@ -153,7 +163,13 @@ class AttendanceMonth {
         kind = DayKind.absent;
       }
       days.add(
-        DayMark(day: d, kind: kind, record: record, leaveType: kind == DayKind.leave ? onLeave!.type : null),
+        DayMark(
+          day: d,
+          kind: kind,
+          record: record,
+          leaveType: kind == DayKind.leave ? onLeave!.type : null,
+          holidayName: holiday?.name,
+        ),
       );
     }
     return AttendanceMonth._(first, days, todayDate);
@@ -163,7 +179,9 @@ class AttendanceMonth {
     int count(DayKind k) => daysSoFar.where((d) => d.kind == k).length;
     final recorded = daysSoFar.where((d) => d.record != null).map((d) => d.record!);
     return MonthSummary(
-      workingDays: daysSoFar.where((d) => d.kind != DayKind.closed && d.kind != DayKind.none).length,
+      workingDays: daysSoFar
+          .where((d) => d.kind != DayKind.closed && d.kind != DayKind.holiday && d.kind != DayKind.none)
+          .length,
       onTime: count(DayKind.onTime),
       late: count(DayKind.late),
       leave: count(DayKind.leave),

@@ -16,6 +16,7 @@ import {
   deleteDoc,
   deleteField,
   doc,
+  getDoc,
   serverTimestamp,
   setDoc,
   updateDoc,
@@ -272,5 +273,47 @@ describe('public demo', () => {
   test("the demo admin can't touch real staff", async () => {
     await assertFails(setDoc(record(as('demoAdmin'), 'staff', todayId), { ...checkIn(), demo: true }));
     await assertFails(updateDoc(doc(as('demoAdmin'), 'users/staff'), { name: 'x' }));
+  });
+});
+
+describe('office settings', () => {
+  const settings = (overrides = {}) => ({
+    name: 'Main office',
+    lat: 1.4652,
+    lng: 110.428,
+    radius: 150,
+    hours: { 1: { start: 510, end: 1050 }, 7: null },
+    holidays: [{ date: '2026-12-25', name: 'Christmas Day' }],
+    updatedAt: serverTimestamp(),
+    updatedBy: 'admin',
+    ...overrides,
+  });
+
+  test('everyone signed in can read them', async () => {
+    await seed('settings/office', { name: 'Main office' });
+    await assertSucceeds(getDoc(doc(as('staff'), 'settings/office')));
+    await assertFails(getDoc(doc(env.unauthenticatedContext().firestore(), 'settings/office')));
+  });
+
+  test('only an admin changes the office', async () => {
+    await assertSucceeds(setDoc(doc(as('admin'), 'settings/office'), settings()));
+    await assertFails(setDoc(doc(as('staff'), 'settings/office'), settings()));
+    await assertFails(setDoc(doc(as('demoAdmin'), 'settings/office'), settings()));
+  });
+
+  test("the demo admin changes only the demo's copy", async () => {
+    await assertSucceeds(setDoc(doc(as('demoAdmin'), 'settings/demo'), settings()));
+    await assertFails(setDoc(doc(as('demoStaff'), 'settings/demo'), settings()));
+  });
+
+  test('nonsense is refused', async () => {
+    const ref = doc(as('admin'), 'settings/office');
+    await assertFails(setDoc(ref, settings({ radius: 5 })));
+    await assertFails(setDoc(ref, settings({ radius: 100000 })));
+    await assertFails(setDoc(ref, settings({ lat: 200 })));
+    await assertFails(setDoc(ref, settings({ name: '' })));
+    await assertFails(setDoc(ref, settings({ hours: { 8: null } })));
+    await assertFails(setDoc(ref, settings({ extra: true })));
+    await assertFails(setDoc(ref, settings({ updatedAt: Timestamp.now() })));
   });
 });

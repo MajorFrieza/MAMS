@@ -23,6 +23,11 @@ import 'ui/ui.dart';
     text: MamsColors.foreground,
     dot: MamsColors.danger,
   ),
+  DayKind.holiday => (
+    fill: MamsColors.gold.withValues(alpha: 0.16),
+    text: MamsColors.foreground,
+    dot: MamsColors.gold,
+  ),
   DayKind.closed || DayKind.none => null,
 };
 
@@ -321,6 +326,7 @@ String _kindName(DayKind k) => switch (k) {
   DayKind.leave => 'on leave',
   DayKind.absent => 'absent',
   DayKind.closed => 'office closed',
+  DayKind.holiday => 'public holiday',
   DayKind.none => 'no record',
 };
 
@@ -353,6 +359,7 @@ class _Legend extends StatelessWidget {
         item(DayKind.late, 'Late'),
         item(DayKind.leave, 'Leave'),
         item(DayKind.absent, 'Absent'),
+        item(DayKind.holiday, 'Holiday'),
       ],
     );
   }
@@ -460,6 +467,7 @@ class _DayPanel extends StatelessWidget {
         DayKind.leave => 'On ${m!.leaveType!.toLowerCase()} leave.',
         DayKind.absent => 'No check-in this day.',
         DayKind.closed => 'The office is closed on ${weekdayName(day.weekday)}s.',
+        DayKind.holiday => 'Public holiday: ${m!.holidayName}. The office is closed.',
         _ when day == today => 'No check-in yet today.',
         _ when day.isAfter(today) => 'This day is still to come.',
         _ => 'Nothing recorded.',
@@ -469,9 +477,11 @@ class _DayPanel extends StatelessWidget {
 
     return MamsPanel(
       title: formatDayMonth(day),
-      trailing: m == null || m.kind == DayKind.closed || m.kind == DayKind.none
-          ? null
-          : StatusPill.fromText(m.label),
+      trailing: switch (m?.kind) {
+        null || DayKind.closed || DayKind.none => null,
+        DayKind.holiday => const StatusPill(MamsStatus.pending, label: 'Holiday'),
+        _ => StatusPill.fromText(m!.label),
+      },
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
