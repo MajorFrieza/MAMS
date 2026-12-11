@@ -89,7 +89,7 @@ class DividedColumn extends StatelessWidget {
     return Column(
       children: [
         for (var i = 0; i < children.length; i++) ...[
-          if (i > 0) const Divider(height: 1, color: MamsColors.border),
+          if (i > 0) Divider(height: 1, color: MamsColors.border),
           children[i],
         ],
       ],

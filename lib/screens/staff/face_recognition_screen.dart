@@ -573,7 +573,7 @@ class _FaceRecognitionScreenState extends State<FaceRecognitionScreen> {
               if (_isSuccess)
                 ColoredBox(
                   color: MamsColors.sidebar.withValues(alpha: 0.7),
-                  child: const Center(
+                  child: Center(
                     child: Icon(
                       LucideIcons.circleCheck,
                       size: 72,

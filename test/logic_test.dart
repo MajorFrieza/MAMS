@@ -1,5 +1,7 @@
 import 'package:cloud_firestore/cloud_firestore.dart';
+import 'package:flutter/material.dart' show Brightness, Color, ThemeMode;
 import 'package:flutter_test/flutter_test.dart';
+import 'package:mams/services/appearance.dart';
 import 'package:mams/models/attendance_record.dart';
 import 'package:mams/services/attendance_database.dart';
 import 'package:mams/services/attendance_month.dart';
@@ -7,6 +9,7 @@ import 'package:mams/services/month_report.dart';
 import 'package:mams/services/office_settings.dart';
 import 'package:mams/services/demo_data.dart';
 import 'package:mams/services/working_hours.dart';
+import 'package:mams/theme/mams_theme.dart';
 import 'package:mams/utils/formatters.dart';
 
 void main() {
@@ -383,6 +386,31 @@ void main() {
       expect(WorkingHours.determineStatus(checkInTime: DateTime(2026, 12, 9, 8, 50), weekday: 3), 'Present');
       expect(WorkingHours.determineStatus(checkInTime: DateTime(2026, 12, 9, 9, 1), weekday: 3), 'Late');
       expect(WorkingHours.getFormattedHours(3), '9:00 AM – 6:00 PM');
+    });
+  });
+
+  group('appearance', () {
+    tearDown(() {
+      Appearance.mode.value = ThemeMode.system;
+      MamsColors.dark = false;
+    });
+
+    test('follows the phone until a mode is picked', () {
+      expect(Appearance.isDark(Brightness.dark), isTrue);
+      expect(Appearance.isDark(Brightness.light), isFalse);
+      Appearance.mode.value = ThemeMode.light;
+      expect(Appearance.isDark(Brightness.dark), isFalse);
+      Appearance.mode.value = ThemeMode.dark;
+      expect(Appearance.isDark(Brightness.light), isTrue);
+    });
+
+    test('the palette swaps but brand colours stay', () {
+      final lightCard = MamsColors.card;
+      MamsColors.dark = true;
+      expect(MamsColors.card, isNot(lightCard));
+      expect(MamsColors.card.computeLuminance(), lessThan(0.05));
+      expect(MamsColors.foreground.computeLuminance(), greaterThan(0.8));
+      expect(MamsColors.gold, const Color(0xFFD29922));
     });
   });
 }

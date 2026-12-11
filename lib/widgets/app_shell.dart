@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 import 'package:lucide_icons_flutter/lucide_icons.dart';
 
+import '../services/appearance.dart';
 import 'ui/ui.dart';
 
 /// One tab in the app shell (sidebar item on desktop, bottom nav tab on mobile).
@@ -49,7 +50,7 @@ class MamsLogo extends StatelessWidget {
       height: size,
       fit: BoxFit.contain,
     );
-    if (!onDark) return image;
+    if (!onDark && !MamsColors.dark) return image;
     return Container(
       width: size,
       height: size,
@@ -227,7 +228,7 @@ class _Header extends StatelessWidget {
       padding: EdgeInsets.fromLTRB(pad, MamsSpace.lg, pad, MamsSpace.lg),
       decoration: BoxDecoration(
         color: MamsColors.background.withValues(alpha: 0.85),
-        border: const Border(bottom: BorderSide(color: MamsColors.border)),
+        border: Border(bottom: BorderSide(color: MamsColors.border)),
       ),
       child: Row(
         children: [
@@ -275,23 +276,83 @@ class _Header extends StatelessWidget {
               ),
             const SizedBox(width: MamsSpace.sm),
           ],
-          if (onNotifications != null)
+          if (desktop)
+            MamsIconButton(
+              icon: MamsColors.dark ? LucideIcons.sun : LucideIcons.moon,
+              tooltip: MamsColors.dark ? 'Light mode' : 'Dark mode',
+              onPressed: Appearance.toggle,
+            ),
+          if (onNotifications != null) ...[
+            if (desktop) const SizedBox(width: MamsSpace.sm),
             MamsIconButton(
               icon: LucideIcons.bell,
               tooltip: 'Notifications',
               onPressed: onNotifications,
               showDot: hasUnread,
             ),
+          ],
           if (!desktop) ...[
-            const SizedBox(width: MamsSpace.sm),
-            MamsIconButton(
-              icon: LucideIcons.logOut,
-              tooltip: 'Sign out',
-              onPressed: onSignOut,
+            if (onNotifications != null) const SizedBox(width: MamsSpace.sm),
+            // Phones have little room: dark mode and sign out share one menu.
+            Builder(
+              builder: (context) => MamsIconButton(
+                icon: LucideIcons.ellipsisVertical,
+                tooltip: 'More',
+                onPressed: () => _showMore(context),
+              ),
             ),
           ],
         ],
       ),
+    );
+  }
+
+  Future<void> _showMore(BuildContext context) async {
+    final box = context.findRenderObject()! as RenderBox;
+    final overlay = Overlay.of(context).context.findRenderObject()! as RenderBox;
+    final topLeft = box.localToGlobal(Offset(0, box.size.height + 6), ancestor: overlay);
+    final dark = MamsColors.dark;
+    final choice = await showMenu<String>(
+      context: context,
+      position: RelativeRect.fromLTRB(topLeft.dx, topLeft.dy, MamsSpace.lg, 0),
+      color: MamsColors.card,
+      shape: RoundedRectangleBorder(
+        borderRadius: BorderRadius.circular(MamsRadius.control),
+        side: BorderSide(color: MamsColors.border),
+      ),
+      items: [
+        PopupMenuItem(
+          value: 'theme',
+          child: _MenuRow(
+            icon: dark ? LucideIcons.sun : LucideIcons.moon,
+            label: dark ? 'Light mode' : 'Dark mode',
+          ),
+        ),
+        const PopupMenuItem(
+          value: 'signOut',
+          child: _MenuRow(icon: LucideIcons.logOut, label: 'Sign out'),
+        ),
+      ],
+    );
+    if (choice == 'theme') await Appearance.toggle();
+    if (choice == 'signOut') onSignOut();
+  }
+}
+
+class _MenuRow extends StatelessWidget {
+  const _MenuRow({required this.icon, required this.label});
+
+  final IconData icon;
+  final String label;
+
+  @override
+  Widget build(BuildContext context) {
+    return Row(
+      children: [
+        Icon(icon, size: 18, color: MamsColors.foreground),
+        const SizedBox(width: MamsSpace.md),
+        Text(label, style: MamsText.body(weight: FontWeight.w600)),
+      ],
     );
   }
 }
@@ -319,7 +380,10 @@ class _Sidebar extends StatelessWidget {
   Widget build(BuildContext context) {
     return Container(
       width: MamsSpace.sidebarWidth,
-      color: MamsColors.sidebar,
+      decoration: const BoxDecoration(
+        color: MamsColors.sidebar,
+        border: Border(right: BorderSide(color: MamsColors.sidebarBorder)),
+      ),
       padding: const EdgeInsets.all(MamsSpace.lg),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,

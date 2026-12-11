@@ -193,7 +193,7 @@ class AvatarInitials extends StatelessWidget {
       width: size,
       height: size,
       alignment: Alignment.center,
-      decoration: const BoxDecoration(color: MamsColors.ink, shape: BoxShape.circle),
+      decoration: const BoxDecoration(color: MamsColors.sidebar, shape: BoxShape.circle),
       child: Text(
         initialsOf(name),
         style: MamsText.display(

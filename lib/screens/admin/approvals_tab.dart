@@ -196,7 +196,7 @@ class _RequestCard extends StatelessWidget {
                     child: Row(
                       mainAxisSize: MainAxisSize.min,
                       children: [
-                        const Icon(LucideIcons.paperclip, size: 13, color: MamsColors.onAccent),
+                        Icon(LucideIcons.paperclip, size: 13, color: MamsColors.onAccent),
                         const SizedBox(width: 4),
                         Flexible(
                           child: Text(

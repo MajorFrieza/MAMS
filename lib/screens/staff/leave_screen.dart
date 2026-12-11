@@ -575,7 +575,7 @@ class _LeaveScreenState extends State<LeaveScreen> {
             IconButton(
               tooltip: 'Remove file',
               onPressed: () => setState(() => _attachment = null),
-              icon: const Icon(LucideIcons.x, size: 18, color: MamsColors.mutedText),
+              icon: Icon(LucideIcons.x, size: 18, color: MamsColors.mutedText),
             ),
           ],
         ),
@@ -704,7 +704,7 @@ class _BalanceCard extends StatelessWidget {
               height: 8,
               child: Stack(
                 children: [
-                  const Positioned.fill(child: ColoredBox(color: MamsColors.muted)),
+                  Positioned.fill(child: ColoredBox(color: MamsColors.muted)),
                   FractionallySizedBox(
                     widthFactor: fraction.clamp(0.0, 1.0),
                     child: const DecoratedBox(
@@ -740,7 +740,7 @@ class _DateField extends StatelessWidget {
       onTap: onTap,
       borderRadius: BorderRadius.circular(MamsRadius.control),
       child: InputDecorator(
-        decoration: const InputDecoration(
+        decoration: InputDecoration(
           prefixIcon: Icon(LucideIcons.calendar, size: 18, color: MamsColors.mutedText),
         ),
         child: Text(
@@ -794,7 +794,7 @@ class _LeaveRow extends StatelessWidget {
                       child: Row(
                         mainAxisSize: MainAxisSize.min,
                         children: [
-                          const Icon(LucideIcons.paperclip, size: 12, color: MamsColors.onAccent),
+                          Icon(LucideIcons.paperclip, size: 12, color: MamsColors.onAccent),
                           const SizedBox(width: 4),
                           Flexible(
                             child: Text(

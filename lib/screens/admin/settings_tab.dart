@@ -239,7 +239,7 @@ class _SettingsTabState extends State<SettingsTab> {
       ),
       child: Row(
         children: [
-          const Icon(LucideIcons.pencil, size: 16, color: MamsColors.onAccent),
+          Icon(LucideIcons.pencil, size: 16, color: MamsColors.onAccent),
           const SizedBox(width: MamsSpace.sm),
           Expanded(
             child: Text(
@@ -444,7 +444,7 @@ class _SettingsTabState extends State<SettingsTab> {
             IconButton(
               tooltip: 'Remove ${h.name}',
               onPressed: () => _removeHoliday(h),
-              icon: const Icon(LucideIcons.trash2, size: 18, color: MamsColors.mutedText),
+              icon: Icon(LucideIcons.trash2, size: 18, color: MamsColors.mutedText),
             ),
           ],
         ),

@@ -359,7 +359,7 @@ class _PickerField extends StatelessWidget {
               : IconButton(
                   tooltip: 'Clear',
                   onPressed: onClear,
-                  icon: const Icon(LucideIcons.x, size: 16, color: MamsColors.mutedText),
+                  icon: Icon(LucideIcons.x, size: 16, color: MamsColors.mutedText),
                 ),
         ),
         child: Text(
@@ -391,7 +391,7 @@ class _Hint extends StatelessWidget {
       child: Row(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
-          const Icon(LucideIcons.info, size: 16, color: MamsColors.mutedText),
+          Icon(LucideIcons.info, size: 16, color: MamsColors.mutedText),
           const SizedBox(width: MamsSpace.sm),
           Expanded(
             child: Text(

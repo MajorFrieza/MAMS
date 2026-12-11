@@ -8,6 +8,7 @@ import 'theme/mams_theme.dart';
 import 'screens/login_screen.dart';
 import 'screens/staff/staff_home_screen.dart';
 import 'screens/admin/admin_home_screen.dart';
+import 'services/appearance.dart';
 import 'services/session.dart';
 
 Future<void> main() async {
@@ -21,11 +22,52 @@ Future<void> main() async {
     }
   });
   await Firebase.initializeApp(options: DefaultFirebaseOptions.currentPlatform);
+  await Appearance.load();
   runApp(const MAMSApp());
 }
 
-class MAMSApp extends StatelessWidget {
+class MAMSApp extends StatefulWidget {
   const MAMSApp({super.key});
+
+  @override
+  State<MAMSApp> createState() => _MAMSAppState();
+}
+
+class _MAMSAppState extends State<MAMSApp> with WidgetsBindingObserver {
+  @override
+  void initState() {
+    super.initState();
+    WidgetsBinding.instance.addObserver(this);
+    Appearance.mode.addListener(_applyAppearance);
+    MamsColors.dark = Appearance.isDark(_platformBrightness);
+  }
+
+  @override
+  void dispose() {
+    Appearance.mode.removeListener(_applyAppearance);
+    WidgetsBinding.instance.removeObserver(this);
+    super.dispose();
+  }
+
+  Brightness get _platformBrightness => WidgetsBinding.instance.platformDispatcher.platformBrightness;
+
+  @override
+  void didChangePlatformBrightness() => _applyAppearance();
+
+  /// Screens read [MamsColors] directly, and many are const, so a theme
+  /// change alone wouldn't repaint them: rebuild every widget, keeping state.
+  void _applyAppearance() {
+    final dark = Appearance.isDark(_platformBrightness);
+    if (dark == MamsColors.dark) return;
+    MamsColors.dark = dark;
+    setState(() {});
+    void rebuild(Element element) {
+      element.markNeedsBuild();
+      element.visitChildren(rebuild);
+    }
+
+    (context as Element).visitChildren(rebuild);
+  }
 
   @override
   Widget build(BuildContext context) {

@@ -213,7 +213,7 @@ class MamsIconButton extends StatelessWidget {
       color: MamsColors.card,
       shape: RoundedRectangleBorder(
         borderRadius: BorderRadius.circular(MamsRadius.control),
-        side: const BorderSide(color: MamsColors.border),
+        side: BorderSide(color: MamsColors.border),
       ),
       child: InkWell(
         borderRadius: BorderRadius.circular(MamsRadius.control),

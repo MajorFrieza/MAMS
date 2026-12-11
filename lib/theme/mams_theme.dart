@@ -1,41 +1,42 @@
 import 'package:flutter/material.dart';
 import 'package:google_fonts/google_fonts.dart';
 
-/// Colors from the MAMS Modern design spec (mams-design-spec.md, section 1).
+/// Colors from the MAMS Modern design spec (mams-design-spec.md, section 1),
+/// with a warm dark palette under the same names. [dark] is set by
+/// `Appearance` before the app rebuilds, so every screen reads the right one.
 class MamsColors {
   MamsColors._();
 
-  static const background = Color(0xFFFCFAF6);
-  static const foreground = Color(0xFF15110D);
-  static const card = Color(0xFFFFFFFF);
+  static bool dark = false;
+
+  static Color _pick(int light, int dark_) => Color(dark ? dark_ : light);
+
+  static Color get background => _pick(0xFFFCFAF6, 0xFF12100D);
+  static Color get foreground => _pick(0xFF15110D, 0xFFF3EFE8);
+  static Color get card => _pick(0xFFFFFFFF, 0xFF1C1915);
   static const gold = Color(0xFFD29922);
   static const onGold = Color(0xFF120F0B);
-  static const ink = Color(0xFF1A1510);
-  static const onInk = Color(0xFFF8F5EE);
-  static const muted = Color(0xFFF3F0E9);
-  static const mutedText = Color(0xFF69625A);
-  static const accent = Color(0xFFF8EACA);
-  static const onAccent = Color(0xFF442E09);
-  static const border = Color(0xFFE5E1D9);
 
-  static const success = Color(0xFF269E5F);
-  static const warning = Color(0xFFE78B30);
-  static const danger = Color(0xFFDE3C37);
+  /// Strong neutral surface: near-black in light mode, near-white in dark.
+  static Color get ink => _pick(0xFF1A1510, 0xFFEDE7DC);
+  static Color get onInk => _pick(0xFFF8F5EE, 0xFF1A1510);
+  static Color get muted => _pick(0xFFF3F0E9, 0xFF27231E);
+  static Color get mutedText => _pick(0xFF69625A, 0xFFA59D92);
+  static Color get accent => _pick(0xFFF8EACA, 0xFF3A2D14);
+  static Color get onAccent => _pick(0xFF442E09, 0xFFF0CE84);
+  static Color get border => _pick(0xFFE5E1D9, 0xFF35302A);
 
+  static Color get success => _pick(0xFF269E5F, 0xFF3BB874);
+  static Color get warning => _pick(0xFFE78B30, 0xFFEE9A45);
+  static Color get danger => _pick(0xFFDE3C37, 0xFFEC5A55);
+
+  // The sidebar and hero cards are dark in both modes.
   static const sidebar = Color(0xFF120F0B);
   static const sidebarText = Color(0xFFE8E4DD);
   static const sidebarGold = Color(0xFFDDA734);
   static const sidebarRaised = Color(0xFF231E19);
   static const sidebarStrong = Color(0xFFFBF8F1);
   static const sidebarBorder = Color(0xFF2D2823);
-
-  static const chart = [
-    Color(0xFFD29922),
-    Color(0xFF269E5F),
-    Color(0xFFE78B30),
-    Color(0xFFDE3C37),
-    Color(0xFF3A342D),
-  ];
 
   static const goldGradient = LinearGradient(
     begin: Alignment.topLeft,
@@ -132,22 +133,26 @@ class MamsText {
   static TextStyle display({
     double size = 24,
     FontWeight weight = FontWeight.w700,
-    Color color = MamsColors.foreground,
+    Color? color,
     double? height,
   }) =>
       GoogleFonts.spaceGrotesk(
         fontSize: size,
         fontWeight: weight,
-        color: color,
+        color: color ?? MamsColors.foreground,
         height: height,
       );
 
   static TextStyle body({
     double size = 14,
     FontWeight weight = FontWeight.w500,
-    Color color = MamsColors.foreground,
+    Color? color,
   }) =>
-      GoogleFonts.manrope(fontSize: size, fontWeight: weight, color: color);
+      GoogleFonts.manrope(
+        fontSize: size,
+        fontWeight: weight,
+        color: color ?? MamsColors.foreground,
+      );
 
   /// Uppercase overline label, e.g. "STAFF PORTAL". Pass text already uppercased.
   static TextStyle overline({Color color = MamsColors.sidebarGold}) =>
@@ -168,7 +173,9 @@ class MamsText {
       );
 }
 
+/// Builds the theme for the palette [MamsColors.dark] currently selects.
 ThemeData mamsTheme() {
+  final dark = MamsColors.dark;
   final body = GoogleFonts.manropeTextTheme();
   final display = GoogleFonts.spaceGrotesk(
     fontWeight: FontWeight.w700,
@@ -184,7 +191,9 @@ ThemeData mamsTheme() {
   return ThemeData(
     useMaterial3: true,
     scaffoldBackgroundColor: MamsColors.background,
-    colorScheme: const ColorScheme.light(
+    brightness: dark ? Brightness.dark : Brightness.light,
+    colorScheme: ColorScheme(
+      brightness: dark ? Brightness.dark : Brightness.light,
       primary: MamsColors.gold,
       onPrimary: MamsColors.onGold,
       secondary: MamsColors.ink,
@@ -192,7 +201,10 @@ ThemeData mamsTheme() {
       surface: MamsColors.card,
       onSurface: MamsColors.foreground,
       error: MamsColors.danger,
+      onError: Colors.white,
       outline: MamsColors.border,
+      outlineVariant: MamsColors.border,
+      surfaceContainerHighest: MamsColors.muted,
     ),
     dividerColor: MamsColors.border,
     appBarTheme: AppBarTheme(
@@ -206,15 +218,15 @@ ThemeData mamsTheme() {
         fontWeight: FontWeight.w700,
         color: MamsColors.foreground,
       ),
-      shape: const Border(bottom: BorderSide(color: MamsColors.border)),
+      shape: Border(bottom: BorderSide(color: MamsColors.border)),
     ),
-    progressIndicatorTheme: const ProgressIndicatorThemeData(
+    progressIndicatorTheme: ProgressIndicatorThemeData(
       color: MamsColors.gold,
       linearTrackColor: MamsColors.muted,
     ),
     datePickerTheme: DatePickerThemeData(
       backgroundColor: MamsColors.card,
-      headerBackgroundColor: MamsColors.ink,
+      headerBackgroundColor: MamsColors.sidebar,
       headerForegroundColor: MamsColors.sidebarStrong,
       shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(MamsRadius.card)),
     ),
@@ -235,7 +247,7 @@ ThemeData mamsTheme() {
       margin: EdgeInsets.zero,
       shape: RoundedRectangleBorder(
         borderRadius: BorderRadius.circular(MamsRadius.card),
-        side: const BorderSide(color: MamsColors.border),
+        side: BorderSide(color: MamsColors.border),
       ),
     ),
     inputDecorationTheme: InputDecorationTheme(
@@ -252,7 +264,7 @@ ThemeData mamsTheme() {
     outlinedButtonTheme: OutlinedButtonThemeData(
       style: OutlinedButton.styleFrom(
         foregroundColor: MamsColors.foreground,
-        side: const BorderSide(color: MamsColors.border),
+        side: BorderSide(color: MamsColors.border),
         minimumSize: const Size(0, 44),
         shape: RoundedRectangleBorder(
           borderRadius: BorderRadius.circular(MamsRadius.control),

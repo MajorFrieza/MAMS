@@ -92,7 +92,7 @@ class _AttachmentViewerPageState extends State<AttachmentViewerPage> {
                 color: Colors.white,
                 boxShadow: MamsShadows.soft,
               ),
-              scrollViewDecoration: const BoxDecoration(color: MamsColors.muted),
+              scrollViewDecoration: BoxDecoration(color: MamsColors.muted),
               loadingWidget: const CircularProgressIndicator(),
               onError: (context, error) => EmptyState(
                 icon: LucideIcons.fileX,

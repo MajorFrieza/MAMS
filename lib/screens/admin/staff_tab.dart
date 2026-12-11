@@ -176,7 +176,7 @@ class _StaffTabState extends State<StaffTab> {
                     TextField(
                       controller: _search,
                       onChanged: (v) => setState(() => _query = v),
-                      decoration: const InputDecoration(
+                      decoration: InputDecoration(
                         hintText: 'Search by name, ID, department or email',
                         prefixIcon: Icon(LucideIcons.search, size: 18, color: MamsColors.mutedText),
                       ),
@@ -253,7 +253,7 @@ class _StaffRow extends StatelessWidget {
                 ],
                 PopupMenuButton<String>(
                   tooltip: 'Actions',
-                  icon: const Icon(LucideIcons.ellipsisVertical, size: 18, color: MamsColors.mutedText),
+                  icon: Icon(LucideIcons.ellipsisVertical, size: 18, color: MamsColors.mutedText),
                   shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(MamsRadius.control)),
                   color: MamsColors.card,
                   onSelected: (v) => switch (v) {

@@ -214,13 +214,13 @@ class _Bar extends StatelessWidget {
               height: height,
               width: double.infinity,
               child: total == 0
-                  ? const ColoredBox(color: MamsColors.muted)
+                  ? ColoredBox(color: MamsColors.muted)
                   : Column(
                       children: [
                         if (late > 0)
                           Expanded(
                             flex: late,
-                            child: const ColoredBox(color: MamsColors.warning, child: SizedBox.expand()),
+                            child: ColoredBox(color: MamsColors.warning, child: SizedBox.expand()),
                           ),
                         if (onTime > 0)
                           Expanded(
@@ -338,7 +338,7 @@ class _TodayPanel extends StatelessWidget {
                                   '${r.entry?.manual == true ? ' · by admin' : ''}',
                               children: [
                                 if (r.entry?.faceSkipped == true && r.entry?.manual != true)
-                                  const TextSpan(
+                                  TextSpan(
                                     text: ' · face not checked',
                                     style: TextStyle(
                                       color: MamsColors.warning,
@@ -360,7 +360,7 @@ class _TodayPanel extends StatelessWidget {
                     const SizedBox(width: MamsSpace.md),
                     StatusPill.fromText(r.status),
                     const SizedBox(width: MamsSpace.xs),
-                    const Icon(LucideIcons.chevronRight, size: 16, color: MamsColors.mutedText),
+                    Icon(LucideIcons.chevronRight, size: 16, color: MamsColors.mutedText),
                   ],
                 ),
               ),
