@@ -1,11 +1,21 @@
 /// Date and time helpers shared across screens.
 library;
 
-const _weekdays = ['Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday', 'Sunday'];
-const _months = [
+import '../services/language.dart';
+
+const _weekdaysEn = ['Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday', 'Sunday'];
+const _weekdaysMs = ['Isnin', 'Selasa', 'Rabu', 'Khamis', 'Jumaat', 'Sabtu', 'Ahad'];
+const _monthsEn = [
   'January', 'February', 'March', 'April', 'May', 'June',
   'July', 'August', 'September', 'October', 'November', 'December',
 ];
+const _monthsMs = [
+  'Januari', 'Februari', 'Mac', 'April', 'Mei', 'Jun',
+  'Julai', 'Ogos', 'September', 'Oktober', 'November', 'Disember',
+];
+
+List<String> get _weekdays => Language.isMalay ? _weekdaysMs : _weekdaysEn;
+List<String> get _months => Language.isMalay ? _monthsMs : _monthsEn;
 
 /// "Monday, 7 December 2026".
 String formatLongDate(DateTime d) =>
@@ -16,7 +26,7 @@ String formatDate(DateTime d) => '${d.day} ${_months[d.month - 1].substring(0, 3
 
 /// "Mon, 7 Dec".
 String formatShortDate(DateTime d) =>
-    '${_weekdays[d.weekday - 1].substring(0, 3)}, ${d.day} ${_months[d.month - 1].substring(0, 3)}';
+    '${shortWeekday(d.weekday)}, ${d.day} ${_months[d.month - 1].substring(0, 3)}';
 
 /// "7 Dec – 9 Dec 2026", or "7 Dec 2026" for a single day.
 String formatDateRange(DateTime start, DateTime end) {
@@ -29,6 +39,24 @@ String formatDateRange(DateTime start, DateTime end) {
 
 /// "Monday" for 1 ... "Sunday" for 7.
 String weekdayName(int weekday) => _weekdays[weekday - 1];
+
+/// "Mon" for 1 ... "Sun" for 7.
+String shortWeekday(int weekday) =>
+    Language.isMalay && weekday == DateTime.sunday ? 'Ahd' : _weekdays[weekday - 1].substring(0, 3);
+
+/// "1 day" or "3 days".
+String daysText(int n) => n == 1 ? tr('1 day') : tr('{n} days', {'n': n});
+
+/// "Annual" from a stored "Annual Leave", in the current language.
+String leaveTypeName(String stored) =>
+    tr(stored.replaceAll(RegExp(r'\s*leave$', caseSensitive: false), '').trim());
+
+/// "Annual leave" from a stored "Annual Leave", in the current language.
+String leaveName(String stored) {
+  final type = leaveTypeName(stored);
+  if (type.isEmpty) return tr('Leave');
+  return tr('{type} leave', {'type': Language.isMalay ? type.toLowerCase() : type});
+}
 
 /// Parses the "08:24 AM" strings stored on attendance records into today's date.
 DateTime? parseClockTime(String? text) {
@@ -60,7 +88,7 @@ Duration? workedTime(String? checkIn, String? checkOut) {
 }
 
 /// "8h 12m".
-String formatHours(Duration d) => '${d.inHours}h ${d.inMinutes % 60}m';
+String formatHours(Duration d) => tr('{h}h {m}m', {'h': d.inHours, 'm': d.inMinutes % 60});
 
 /// "8h 12m" between two stored clock times, or null if either is missing.
 String? workedDuration(String? checkIn, String? checkOut) {
@@ -74,12 +102,12 @@ String formatMonthYear(DateTime d) => '${_months[d.month - 1]} ${d.year}';
 /// "just now", "5 min ago", "3 hours ago", "2 days ago", "1 week ago".
 String timeAgo(DateTime then) {
   final diff = DateTime.now().difference(then);
-  if (diff.inSeconds < 60) return 'just now';
-  if (diff.inMinutes < 60) return '${diff.inMinutes} min ago';
-  if (diff.inHours < 24) return '${diff.inHours} hour${diff.inHours > 1 ? 's' : ''} ago';
-  if (diff.inDays < 7) return '${diff.inDays} day${diff.inDays > 1 ? 's' : ''} ago';
+  if (diff.inSeconds < 60) return tr('just now');
+  if (diff.inMinutes < 60) return tr('{n} min ago', {'n': diff.inMinutes});
+  if (diff.inHours < 24) return tr(diff.inHours > 1 ? '{n} hours ago' : '1 hour ago', {'n': diff.inHours});
+  if (diff.inDays < 7) return tr(diff.inDays > 1 ? '{n} days ago' : '1 day ago', {'n': diff.inDays});
   final weeks = (diff.inDays / 7).floor();
-  return '$weeks week${weeks > 1 ? 's' : ''} ago';
+  return tr(weeks > 1 ? '{n} weeks ago' : '1 week ago', {'n': weeks});
 }
 
 /// Current time in Malaysia (UTC+8; Malaysia has no daylight saving).
@@ -98,11 +126,11 @@ String formatDayShortMonth(DateTime d) => '${d.day} ${_months[d.month - 1].subst
 /// "now", "5m ago", "2h ago", "4d ago", "3w ago" (notification lists).
 String shortAgo(DateTime then) {
   final diff = DateTime.now().difference(then);
-  if (diff.inMinutes < 1) return 'now';
-  if (diff.inMinutes < 60) return '${diff.inMinutes}m ago';
-  if (diff.inHours < 24) return '${diff.inHours}h ago';
-  if (diff.inDays < 7) return '${diff.inDays}d ago';
-  return '${(diff.inDays / 7).floor()}w ago';
+  if (diff.inMinutes < 1) return tr('now');
+  if (diff.inMinutes < 60) return tr('{n}m ago', {'n': diff.inMinutes});
+  if (diff.inHours < 24) return tr('{n}h ago', {'n': diff.inHours});
+  if (diff.inDays < 7) return tr('{n}d ago', {'n': diff.inDays});
+  return tr('{n}w ago', {'n': (diff.inDays / 7).floor()});
 }
 
 /// "8:24 AM" from a stored "08:24 AM".

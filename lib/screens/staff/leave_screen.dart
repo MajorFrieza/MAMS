@@ -5,6 +5,7 @@ import 'package:firebase_auth/firebase_auth.dart';
 import 'package:file_picker/file_picker.dart';
 import 'package:lucide_icons_flutter/lucide_icons.dart';
 
+import '../../services/language.dart';
 import '../../services/leave_attachments.dart';
 import '../../services/session.dart';
 import '../../utils/formatters.dart';
@@ -52,7 +53,7 @@ class _LeaveScreenState extends State<LeaveScreen> {
       final file = result.files.first;
       if (file.size > LeaveAttachments.maxPickBytes) {
         messenger.showSnackBar(
-          const SnackBar(content: Text('That file is too large. Please choose one under 25 MB.')),
+          SnackBar(content: Text(tr('That file is too large. Please choose one under 25 MB.'))),
         );
         return;
       }
@@ -64,7 +65,7 @@ class _LeaveScreenState extends State<LeaveScreen> {
     } on AttachmentException catch (e) {
       messenger.showSnackBar(SnackBar(content: Text(e.message)));
     } catch (e) {
-      messenger.showSnackBar(SnackBar(content: Text('File selection failed: $e')));
+      messenger.showSnackBar(SnackBar(content: Text(tr('File selection failed: {error}', {'error': e}))));
     } finally {
       if (mounted) setState(() => _preparingFile = false);
     }
@@ -73,13 +74,13 @@ class _LeaveScreenState extends State<LeaveScreen> {
   Future<void> _submitLeaveRequest() async {
     if (selectedLeaveType == null || startDate == null || endDate == null) {
       ScaffoldMessenger.of(context).showSnackBar(
-        const SnackBar(content: Text('Please choose the From and To dates')),
+        SnackBar(content: Text(tr('Please choose the From and To dates'))),
       );
       return;
     }
     if (_reasonController.text.trim().isEmpty) {
       ScaffoldMessenger.of(context).showSnackBar(
-        const SnackBar(content: Text('Please briefly explain your leave')),
+        SnackBar(content: Text(tr('Please briefly explain your leave'))),
       );
       return;
     }
@@ -87,8 +88,8 @@ class _LeaveScreenState extends State<LeaveScreen> {
     final user = FirebaseAuth.instance.currentUser;
     if (user == null) {
       ScaffoldMessenger.of(context).showSnackBar(
-        const SnackBar(
-          content: Text('You must be signed in to submit a leave'),
+        SnackBar(
+          content: Text(tr('You must be signed in to submit a leave')),
         ),
       );
       return;
@@ -101,13 +102,20 @@ class _LeaveScreenState extends State<LeaveScreen> {
     final available = _available(balanceKey);
 
     if (available < daysRequested) {
-      final pendingNote = available < (leaveBalances[balanceKey] ?? 0)
-          ? ' (some days are already in pending requests)'
-          : '';
+      final hasPending = available < (leaveBalances[balanceKey] ?? 0);
       ScaffoldMessenger.of(context).showSnackBar(
         SnackBar(
           content: Text(
-            'Not enough $balanceKey leave. Available: ${_daysLabel(available)}$pendingNote, requested: ${_daysLabel(daysRequested)}.',
+            tr(
+              hasPending
+                  ? tr('Not enough {type} leave. Available: {available} (some days are already in pending requests), requested: {requested}.')
+                  : tr('Not enough {type} leave. Available: {available}, requested: {requested}.'),
+              {
+                'type': leaveTypeName(balanceKey).toLowerCase(),
+                'available': daysText(available),
+                'requested': daysText(daysRequested),
+              },
+            ),
           ),
         ),
       );
@@ -163,9 +171,9 @@ class _LeaveScreenState extends State<LeaveScreen> {
         });
         _reasonController.clear();
       }
-      messenger.showSnackBar(const SnackBar(content: Text('Leave request submitted')));
+      messenger.showSnackBar(SnackBar(content: Text(tr('Leave request submitted'))));
     } catch (e) {
-      messenger.showSnackBar(SnackBar(content: Text('Submit failed: $e')));
+      messenger.showSnackBar(SnackBar(content: Text(tr('Submit failed: {error}', {'error': e}))));
     } finally {
       if (mounted) setState(() => _submitting = false);
     }
@@ -248,9 +256,6 @@ class _LeaveScreenState extends State<LeaveScreen> {
                   'dateRange': (startDate != null && endDate != null)
                       ? formatDateRange(startDate, endDate)
                       : '${startDateStr ?? ''} - ${endDateStr ?? ''}',
-                  'days': (startDate != null && endDate != null)
-                      ? _daysLabel(_dayCount(startDate, endDate))
-                      : '',
                   'leaveType': m['leaveType'] ?? '',
                   'status': m['status'] ?? '',
                   'dayCount': (startDate != null && endDate != null)
@@ -258,9 +263,8 @@ class _LeaveScreenState extends State<LeaveScreen> {
                       : 0,
                   'startYear': startDate?.year,
                   'reason': (m['reason'] ?? '').toString(),
-                  'shortRange': (startDate != null && endDate != null)
-                      ? _shortRange(startDate, endDate)
-                      : '',
+                  'start': startDate,
+                  'end': endDate,
                   'appliedDate': formatApplied(m['appliedDate'] ?? ''),
                   'ref': d.reference,
                   'attachmentId': m['attachmentId'],
@@ -293,8 +297,6 @@ class _LeaveScreenState extends State<LeaveScreen> {
         name: leave['attachmentName'] as String?,
       );
 
-
-  static String _daysLabel(int n) => '$n day${n == 1 ? '' : 's'}';
 
   /// Calendar days from start to end, both included.
   static int _dayCount(DateTime start, DateTime end) =>
@@ -440,7 +442,7 @@ class _LeaveScreenState extends State<LeaveScreen> {
     final overBalance = days != null && days > balance;
 
     return MamsPanel(
-      title: 'New application',
+      title: tr('New application'),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
@@ -450,7 +452,7 @@ class _LeaveScreenState extends State<LeaveScreen> {
             children: [
               for (final type in leaveTypes)
                 _TypeChip(
-                  label: type.replaceAll(' Leave', ''),
+                  label: leaveTypeName(type),
                   selected: selectedLeaveType == type,
                   onTap: () => setState(() => selectedLeaveType = type),
                 ),
@@ -463,8 +465,8 @@ class _LeaveScreenState extends State<LeaveScreen> {
                 child: Column(
                   crossAxisAlignment: CrossAxisAlignment.stretch,
                   children: [
-                    _label('From'),
-                    _DateField(value: startDate, hint: 'Select', onTap: _pickStart),
+                    _label(tr('From')),
+                    _DateField(value: startDate, hint: tr('Select'), onTap: _pickStart),
                   ],
                 ),
               ),
@@ -473,8 +475,8 @@ class _LeaveScreenState extends State<LeaveScreen> {
                 child: Column(
                   crossAxisAlignment: CrossAxisAlignment.stretch,
                   children: [
-                    _label('To'),
-                    _DateField(value: endDate, hint: 'Select', onTap: _pickEnd),
+                    _label(tr('To')),
+                    _DateField(value: endDate, hint: tr('Select'), onTap: _pickEnd),
                   ],
                 ),
               ),
@@ -483,7 +485,7 @@ class _LeaveScreenState extends State<LeaveScreen> {
           if (days != null) ...[
             const SizedBox(height: MamsSpace.sm),
             Text(
-              '${_daysLabel(days)} · ${overBalance ? 'only $balance left' : '${balance - days} left after this'}',
+              '${daysText(days)} · ${overBalance ? tr('only {n} left', {'n': balance}) : tr('{n} left after this', {'n': balance - days})}',
               style: MamsText.body(
                 size: 12,
                 weight: FontWeight.w500,
@@ -492,20 +494,20 @@ class _LeaveScreenState extends State<LeaveScreen> {
             ),
           ],
           const SizedBox(height: MamsSpace.lg),
-          _label('Reason'),
+          _label(tr('Reason')),
           TextField(
             controller: _reasonController,
             minLines: 3,
             maxLines: 5,
             textCapitalization: TextCapitalization.sentences,
-            decoration: const InputDecoration(hintText: 'Briefly explain your leave'),
+            decoration: InputDecoration(hintText: tr('Briefly explain your leave')),
           ),
           const SizedBox(height: MamsSpace.lg),
-          _label('Attachment (optional)'),
+          _label(tr('Attachment (optional)')),
           _attachmentPicker(),
           const SizedBox(height: MamsSpace.lg),
           GoldButton(
-            label: _submitting ? 'Submitting…' : 'Submit request',
+            label: _submitting ? tr('Submitting…') : tr('Submit request'),
             icon: LucideIcons.plus,
             loading: _submitting,
             expand: true,
@@ -530,7 +532,7 @@ class _LeaveScreenState extends State<LeaveScreen> {
           children: [
             const SizedBox(width: 18, height: 18, child: CircularProgressIndicator(strokeWidth: 2)),
             const SizedBox(width: MamsSpace.md),
-            Expanded(child: Text('Preparing file…', style: MamsText.body(size: 13, weight: FontWeight.w600))),
+            Expanded(child: Text(tr('Preparing file…'), style: MamsText.body(size: 13, weight: FontWeight.w600))),
           ],
         ),
       );
@@ -540,7 +542,10 @@ class _LeaveScreenState extends State<LeaveScreen> {
     if (file != null) {
       final isPdf = file.contentType == 'application/pdf';
       final detail = file.wasResized
-          ? '${LeaveAttachments.formatSize(file.bytes.length)} · resized from ${LeaveAttachments.formatSize(file.originalSize!)}'
+          ? tr('{size} · resized from {original}', {
+              'size': LeaveAttachments.formatSize(file.bytes.length),
+              'original': LeaveAttachments.formatSize(file.originalSize!),
+            })
           : LeaveAttachments.formatSize(file.bytes.length);
       return Container(
         padding: const EdgeInsets.symmetric(horizontal: MamsSpace.md, vertical: MamsSpace.sm),
@@ -573,7 +578,7 @@ class _LeaveScreenState extends State<LeaveScreen> {
               ),
             ),
             IconButton(
-              tooltip: 'Remove file',
+              tooltip: tr('Remove file'),
               onPressed: () => setState(() => _attachment = null),
               icon: Icon(LucideIcons.x, size: 18, color: MamsColors.mutedText),
             ),
@@ -586,7 +591,7 @@ class _LeaveScreenState extends State<LeaveScreen> {
       onPressed: _pickFile,
       icon: const Icon(LucideIcons.paperclip, size: 16),
       label: Text(
-        'Attach PDF or photo (e.g. medical certificate)',
+        tr('Attach PDF or photo (e.g. medical certificate)'),
         overflow: TextOverflow.ellipsis,
         style: MamsText.body(size: 13, weight: FontWeight.w500, color: MamsColors.mutedText),
       ),
@@ -601,12 +606,12 @@ class _LeaveScreenState extends State<LeaveScreen> {
 
   Widget _historyPanel() {
     return MamsPanel(
-      title: 'My requests',
+      title: tr('My requests'),
       child: leaveHistory.isEmpty
-          ? const EmptyState(
+          ? EmptyState(
               icon: LucideIcons.calendarDays,
-              title: 'No leave requests yet',
-              message: 'Requests you submit will appear here.',
+              title: tr('No leave requests yet'),
+              message: tr('Requests you submit will appear here.'),
             )
           : DividedColumn(
               children: [
@@ -679,7 +684,7 @@ class _BalanceCard extends StatelessWidget {
             children: [
               Expanded(
                 child: Text(
-                  type,
+                  leaveTypeName(type),
                   style: MamsText.body(weight: FontWeight.w500, color: MamsColors.mutedText),
                 ),
               ),
@@ -718,7 +723,7 @@ class _BalanceCard extends StatelessWidget {
           ),
           const SizedBox(height: MamsSpace.sm),
           Text(
-            '$used day${used == 1 ? '' : 's'} used',
+            tr('{days} used', {'days': daysText(used)}),
             style: MamsText.body(size: 12, weight: FontWeight.w400, color: MamsColors.mutedText),
           ),
         ],
@@ -764,8 +769,9 @@ class _LeaveRow extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final hasAttachment = leave['attachmentId'] != null || leave['attachmentUrl'] != null;
-    final type = (leave['leaveType'] ?? 'Leave').toString().replaceAll(' Leave', '');
-    final range = (leave['shortRange'] ?? '').toString();
+    final type = leaveName((leave['leaveType'] ?? '').toString());
+    final start = leave['start'] as DateTime?, end = leave['end'] as DateTime?;
+    final range = start != null && end != null ? _LeaveScreenState._shortRange(start, end) : '';
     final reason = (leave['reason'] ?? '').toString();
     return Padding(
       padding: const EdgeInsets.symmetric(vertical: MamsSpace.md),
@@ -776,7 +782,7 @@ class _LeaveRow extends StatelessWidget {
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
                 Text(
-                  '$type leave${range.isEmpty ? '' : ' · $range'}',
+                  '$type${range.isEmpty ? '' : ' · $range'}',
                   style: MamsText.body(weight: FontWeight.w500),
                 ),
                 if (reason.isNotEmpty)
@@ -798,7 +804,7 @@ class _LeaveRow extends StatelessWidget {
                           const SizedBox(width: 4),
                           Flexible(
                             child: Text(
-                              (leave['attachmentName'] ?? 'View attachment').toString(),
+                              (leave['attachmentName'] ?? tr('View attachment')).toString(),
                               overflow: TextOverflow.ellipsis,
                               style: MamsText.body(size: 12, weight: FontWeight.w600, color: MamsColors.onAccent)
                                   .copyWith(decoration: TextDecoration.underline),

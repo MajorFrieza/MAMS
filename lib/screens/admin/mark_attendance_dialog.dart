@@ -4,6 +4,7 @@ import 'package:lucide_icons_flutter/lucide_icons.dart';
 
 import '../../models/attendance_record.dart';
 import '../../services/admin_data.dart';
+import '../../services/language.dart';
 import '../../services/working_hours.dart';
 import '../../utils/formatters.dart';
 import '../../widgets/ui/ui.dart';
@@ -111,7 +112,7 @@ class _MarkAttendanceDialogState extends State<_MarkAttendanceDialog> {
       if (!mounted) return;
       setState(() {
         _loading = false;
-        _error = 'Could not load this day: $e';
+        _error = tr('Could not load this day: {error}', {'error': e});
       });
     }
   }
@@ -162,18 +163,18 @@ class _MarkAttendanceDialogState extends State<_MarkAttendanceDialog> {
   Future<void> _save() async {
     final checkIn = _in;
     if (checkIn == null) {
-      setState(() => _error = 'Choose a check-in time.');
+      setState(() => _error = tr('Choose a check-in time.'));
       return;
     }
     final out = _out;
     if (out != null && _minutes(out) <= _minutes(checkIn)) {
-      setState(() => _error = 'Check-out must be after check-in.');
+      setState(() => _error = tr('Check-out must be after check-in.'));
       return;
     }
     if (_day == _today) {
       final now = TimeOfDay.now();
       if (_minutes(checkIn) > _minutes(now) || (out != null && _minutes(out) > _minutes(now))) {
-        setState(() => _error = 'Times for today can’t be later than now.');
+        setState(() => _error = tr('Times for today can’t be later than now.'));
         return;
       }
     }
@@ -200,24 +201,29 @@ class _MarkAttendanceDialogState extends State<_MarkAttendanceDialog> {
       });
       return;
     }
-    Navigator.of(context).pop('Saved ${widget.staff.name}’s attendance for ${formatShortDate(_day)}.');
+    Navigator.of(context).pop(
+      tr('Saved {name}’s attendance for {date}.', {'name': widget.staff.name, 'date': formatShortDate(_day)}),
+    );
   }
 
   Future<void> _remove() async {
     final ok = await showDialog<bool>(
       context: context,
       builder: (ctx) => AlertDialog(
-        title: Text('Remove this record?', style: MamsText.display(size: 20)),
+        title: Text(tr('Remove this record?'), style: MamsText.display(size: 20)),
         content: Text(
-          '${widget.staff.name} will show as absent on ${formatShortDate(_day)}.',
+          tr('{name} will show as absent on {date}.', {
+            'name': widget.staff.name,
+            'date': formatShortDate(_day),
+          }),
           style: MamsText.body(weight: FontWeight.w400),
         ),
         actions: [
-          TextButton(onPressed: () => Navigator.of(ctx).pop(false), child: const Text('Cancel')),
+          TextButton(onPressed: () => Navigator.of(ctx).pop(false), child: Text(tr('Cancel'))),
           TextButton(
             onPressed: () => Navigator.of(ctx).pop(true),
             style: TextButton.styleFrom(foregroundColor: MamsColors.danger),
-            child: const Text('Remove'),
+            child: Text(tr('Remove')),
           ),
         ],
       ),
@@ -236,31 +242,38 @@ class _MarkAttendanceDialogState extends State<_MarkAttendanceDialog> {
       });
       return;
     }
-    Navigator.of(context).pop('Removed ${widget.staff.name}’s attendance for ${formatShortDate(_day)}.');
+    Navigator.of(context).pop(
+      tr('Removed {name}’s attendance for {date}.', {
+        'name': widget.staff.name,
+        'date': formatShortDate(_day),
+      }),
+    );
   }
 
   @override
   Widget build(BuildContext context) {
     return AdminFormDialog(
-      title: 'Mark attendance',
+      title: tr('Mark attendance'),
       subtitle: widget.staff.name,
       formKey: _formKey,
       busy: _busy || _loading,
       error: _error,
-      submitLabel: _exists ? 'Save changes' : 'Save attendance',
+      submitLabel: _exists ? tr('Save changes') : tr('Save attendance'),
       onSubmit: _save,
       secondaryAction: _exists && !_loading
           ? TextButton(
               onPressed: _busy ? null : _remove,
               style: TextButton.styleFrom(foregroundColor: MamsColors.danger),
-              child: const Text('Remove'),
+              child: Text(tr('Remove')),
             )
           : null,
       fields: [
         _PickerField(
-          label: 'Date',
+          label: tr('Date'),
           icon: LucideIcons.calendar,
-          value: _day == _today ? 'Today · ${formatShortDate(_day)}' : formatShortDate(_day),
+          value: _day == _today
+              ? tr('Today · {date}', {'date': formatShortDate(_day)})
+              : formatShortDate(_day),
           onTap: _busy ? null : _pickDay,
         ),
         if (_loading)
@@ -272,27 +285,29 @@ class _MarkAttendanceDialogState extends State<_MarkAttendanceDialog> {
           if (_exists)
             _Hint(
               _existingManual
-                  ? 'This day was marked by an admin. Saving replaces it.'
-                  : 'This day has a face check-in. Saving corrects it and marks it as edited by an admin.',
+                  ? tr('This day was marked by an admin. Saving replaces it.')
+                  : tr(
+                      'This day has a face check-in. Saving corrects it and marks it as edited by an admin.',
+                    ),
             ),
           Row(
             children: [
               Expanded(
                 child: _PickerField(
-                  label: 'Check in',
+                  label: tr('Check in'),
                   icon: LucideIcons.logIn,
                   value: _in == null ? null : trimClock(_fmt(_in!)),
-                  hint: 'Set time',
+                  hint: tr('Set time'),
                   onTap: _busy ? null : _pickIn,
                 ),
               ),
               const SizedBox(width: MamsSpace.md),
               Expanded(
                 child: _PickerField(
-                  label: 'Check out',
+                  label: tr('Check out'),
                   icon: LucideIcons.logOut,
                   value: _out == null ? null : trimClock(_fmt(_out!)),
-                  hint: 'Optional',
+                  hint: tr('Optional'),
                   onTap: _busy ? null : _pickOut,
                   onClear: _out == null || _busy ? null : () => setState(() => _out = null),
                 ),
@@ -302,10 +317,10 @@ class _MarkAttendanceDialogState extends State<_MarkAttendanceDialog> {
           Column(
             crossAxisAlignment: CrossAxisAlignment.start,
             children: [
-              Text('Status', style: MamsText.body(size: 13, weight: FontWeight.w500)),
+              Text(tr('Status'), style: MamsText.body(size: 13, weight: FontWeight.w500)),
               const SizedBox(height: 6),
               MamsSegmented<String>(
-                options: const {'Present': 'On time', 'Late': 'Late'},
+                options: {'Present': tr('On time'), 'Late': tr('Late')},
                 value: _status,
                 onChanged: (v) => setState(() => _status = v),
               ),
@@ -315,9 +330,9 @@ class _MarkAttendanceDialogState extends State<_MarkAttendanceDialog> {
             controller: _note,
             enabled: !_busy,
             maxLength: 120,
-            decoration: const InputDecoration(
-              labelText: 'Note (optional)',
-              hintText: 'e.g. Phone camera not working',
+            decoration: InputDecoration(
+              labelText: tr('Note (optional)'),
+              hintText: tr('e.g. Phone camera not working'),
             ),
           ),
         ],
@@ -357,7 +372,7 @@ class _PickerField extends StatelessWidget {
           suffixIcon: onClear == null
               ? null
               : IconButton(
-                  tooltip: 'Clear',
+                  tooltip: tr('Clear'),
                   onPressed: onClear,
                   icon: Icon(LucideIcons.x, size: 16, color: MamsColors.mutedText),
                 ),

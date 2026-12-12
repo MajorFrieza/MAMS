@@ -1,6 +1,7 @@
 import 'package:firebase_auth/firebase_auth.dart';
 import 'package:flutter/material.dart';
 
+import '../../services/language.dart';
 import '../../services/month_data.dart';
 import '../../widgets/month_calendar.dart';
 import '../../widgets/ui/ui.dart';
@@ -15,7 +16,7 @@ class AttendanceHistoryScreen extends StatelessWidget {
     final uid = FirebaseAuth.instance.currentUser?.uid ?? '';
     final pad = MamsSpace.pagePadding(context);
     return Scaffold(
-      appBar: AppBar(title: const Text('Attendance history')),
+      appBar: AppBar(title: Text(tr('Attendance history'))),
       body: ListView(
         padding: EdgeInsets.all(pad),
         children: [

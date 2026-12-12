@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 import 'package:lucide_icons_flutter/lucide_icons.dart';
 
+import '../../services/language.dart';
 import '../../services/leave_notifications.dart';
 import '../../utils/formatters.dart';
 import '../../widgets/attendance_row.dart' show EmptyState;
@@ -23,9 +24,9 @@ class _NotificationsScreenState extends State<NotificationsScreen> {
     final messenger = ScaffoldMessenger.of(context);
     try {
       await LeaveNotifications.markAllRead();
-      messenger.showSnackBar(const SnackBar(content: Text('All notifications marked as read')));
+      messenger.showSnackBar(SnackBar(content: Text(tr('All notifications marked as read'))));
     } catch (e) {
-      messenger.showSnackBar(SnackBar(content: Text('Could not mark as read: $e')));
+      messenger.showSnackBar(SnackBar(content: Text(tr('Could not mark as read: {error}', {'error': e}))));
     } finally {
       if (mounted) setState(() => _marking = false);
     }
@@ -35,17 +36,17 @@ class _NotificationsScreenState extends State<NotificationsScreen> {
   Widget build(BuildContext context) {
     final pad = MamsSpace.pagePadding(context);
     return Scaffold(
-      appBar: AppBar(title: const Text('Notifications')),
+      appBar: AppBar(title: Text(tr('Notifications'))),
       body: StreamBuilder<List<LeaveNotification>>(
         stream: _stream,
         builder: (context, snap) {
           if (snap.hasError) {
             debugPrint('Notifications stream error: ${snap.error}');
-            return const Center(
+            return Center(
               child: EmptyState(
                 icon: LucideIcons.triangleAlert,
-                title: 'Notifications could not load',
-                message: 'Please try again later.',
+                title: tr('Notifications could not load'),
+                message: tr('Please try again later.'),
               ),
             );
           }
@@ -64,8 +65,8 @@ class _NotificationsScreenState extends State<NotificationsScreen> {
                       Expanded(
                         child: Text(
                           items.isEmpty
-                              ? 'Leave decisions from your admin show up here.'
-                              : '${items.length} unread',
+                              ? tr('Leave decisions from your admin show up here.')
+                              : tr('{n} unread', {'n': items.length}),
                           style: MamsText.body(weight: FontWeight.w400, color: MamsColors.mutedText),
                         ),
                       ),
@@ -73,17 +74,17 @@ class _NotificationsScreenState extends State<NotificationsScreen> {
                         TextButton.icon(
                           onPressed: _marking ? null : _markAllRead,
                           icon: const Icon(LucideIcons.checkCheck, size: 16),
-                          label: const Text('Mark all as read'),
+                          label: Text(tr('Mark all as read')),
                         ),
                     ],
                   ),
                   const SizedBox(height: MamsSpace.md),
                   if (items.isEmpty)
-                    const MamsPanel(
+                    MamsPanel(
                       child: EmptyState(
                         icon: LucideIcons.bellOff,
-                        title: "You're all caught up",
-                        message: 'No new leave decisions.',
+                        title: tr("You're all caught up"),
+                        message: tr('No new leave decisions.'),
                       ),
                     )
                   else
@@ -135,7 +136,9 @@ class LeaveNotificationCard extends StatelessWidget {
             crossAxisAlignment: CrossAxisAlignment.start,
             children: [
               Text(
-                '${n.leaveType} ${n.isApproved ? 'approved' : 'rejected'}',
+                tr(n.isApproved ? '{type} leave approved' : tr('{type} leave rejected'), {
+                  'type': leaveTypeName(n.leaveType),
+                }),
                 style: MamsText.body(weight: FontWeight.w600),
               ),
               const SizedBox(height: 2),

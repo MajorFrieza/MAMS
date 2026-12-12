@@ -2,6 +2,8 @@ import 'package:flutter/material.dart';
 import 'package:lucide_icons_flutter/lucide_icons.dart';
 
 import '../../services/admin_data.dart';
+import '../../services/language.dart';
+import '../../utils/formatters.dart';
 import '../../widgets/attachment_viewer.dart';
 import '../../widgets/attendance_row.dart' show EmptyState;
 import '../../widgets/ui/ui.dart';
@@ -46,7 +48,7 @@ class _ApprovalsTabState extends State<ApprovalsTab> {
           body = MamsPanel(
             child: EmptyState(
               icon: LucideIcons.triangleAlert,
-              title: 'Leave requests could not load',
+              title: tr('Leave requests could not load'),
               message: data.leavesError,
             ),
           );
@@ -54,10 +56,10 @@ class _ApprovalsTabState extends State<ApprovalsTab> {
           body = MamsPanel(
             child: EmptyState(
               icon: LucideIcons.clipboardCheck,
-              title: _showPending ? 'Nothing waiting for review' : 'No decisions yet',
+              title: _showPending ? tr('Nothing waiting for review') : tr('No decisions yet'),
               message: _showPending
-                  ? 'New leave requests from staff will appear here.'
-                  : 'Approved and rejected requests will appear here.',
+                  ? tr('New leave requests from staff will appear here.')
+                  : tr('Approved and rejected requests will appear here.'),
             ),
           );
         } else {
@@ -94,8 +96,8 @@ class _ApprovalsTabState extends State<ApprovalsTab> {
                 constraints: const BoxConstraints(maxWidth: 360),
                 child: MamsSegmented<bool>(
                   options: {
-                    true: 'Pending (${pending.length})',
-                    false: 'Decided (${decided.length})',
+                    true: tr('Pending ({n})', {'n': pending.length}),
+                    false: tr('Decided ({n})', {'n': decided.length}),
                   },
                   value: _showPending,
                   onChanged: (v) => setState(() => _showPending = v),
@@ -145,7 +147,7 @@ class _RequestCard extends StatelessWidget {
                   children: [
                     Text(l.staffName, overflow: TextOverflow.ellipsis, style: MamsText.body(weight: FontWeight.w600)),
                     Text(
-                      '${l.shortType} · $days day${days == 1 ? '' : 's'}',
+                      '${leaveTypeName(l.type)} · ${daysText(days)}',
                       style: MamsText.body(size: 12, weight: FontWeight.w400, color: MamsColors.mutedText),
                     ),
                   ],
@@ -174,8 +176,20 @@ class _RequestCard extends StatelessWidget {
                   const SizedBox(height: 6),
                   Text(
                     short
-                        ? 'Only $balance ${l.balanceKey} day${balance == 1 ? '' : 's'} left'
-                        : '$balance ${l.balanceKey} day${balance == 1 ? '' : 's'} left · ${balance! - days} after approval',
+                        ? tr(balance == 1 ? 'Only 1 {type} day left' : tr('Only {n} {type} days left'), {
+                            'n': balance!,
+                            'type': leaveTypeName(l.balanceKey).toLowerCase(),
+                          })
+                        : tr(
+                            balance == 1
+                                ? tr('1 {type} day left · {after} after approval')
+                                : tr('{n} {type} days left · {after} after approval'),
+                            {
+                              'n': balance!,
+                              'type': leaveTypeName(l.balanceKey).toLowerCase(),
+                              'after': balance! - days,
+                            },
+                          ),
                     style: MamsText.body(
                       size: 12,
                       weight: FontWeight.w500,
@@ -200,7 +214,7 @@ class _RequestCard extends StatelessWidget {
                         const SizedBox(width: 4),
                         Flexible(
                           child: Text(
-                            l.attachmentName ?? 'View attachment',
+                            l.attachmentName ?? tr('View attachment'),
                             overflow: TextOverflow.ellipsis,
                             style: MamsText.body(size: 12, weight: FontWeight.w600, color: MamsColors.onAccent)
                                 .copyWith(decoration: TextDecoration.underline),
@@ -221,13 +235,13 @@ class _RequestCard extends StatelessWidget {
                   child: OutlinedButton.icon(
                     onPressed: busy ? null : () => onDecide('Rejected'),
                     icon: const Icon(LucideIcons.x, size: 16),
-                    label: const Text('Reject'),
+                    label: Text(tr('Reject')),
                   ),
                 ),
                 const SizedBox(width: MamsSpace.sm),
                 Expanded(
                   child: GoldButton(
-                    label: 'Approve',
+                    label: tr('Approve'),
                     icon: LucideIcons.check,
                     expand: true,
                     loading: busy,

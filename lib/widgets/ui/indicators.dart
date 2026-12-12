@@ -1,5 +1,6 @@
 import 'package:flutter/material.dart';
 
+import '../../services/language.dart';
 import '../../theme/mams_theme.dart';
 
 enum MamsStatus { present, approved, late, pending, leave, absent, rejected }
@@ -64,8 +65,8 @@ class StatusPill extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final c = _colors;
-    final text = label ??
-        '${status.name[0].toUpperCase()}${status.name.substring(1)}';
+    // Labels are often the status stored in Firestore, which is in English.
+    final text = tr(label ?? '${status.name[0].toUpperCase()}${status.name.substring(1)}');
     return Container(
       padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 2),
       decoration: BoxDecoration(

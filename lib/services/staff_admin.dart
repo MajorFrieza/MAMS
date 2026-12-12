@@ -4,6 +4,7 @@ import 'package:firebase_core/firebase_core.dart';
 
 import '../firebase_options.dart';
 import 'admin_data.dart';
+import 'language.dart';
 import 'leave_attachments.dart';
 
 /// Details for a new staff account.
@@ -44,14 +45,14 @@ class StaffAdmin {
 
   /// Creates the sign-in account, profile and Staff ID lookup.
   static Future<String?> create(NewStaff staff) async {
-    if (_busy) return 'Please wait, another account is being created.';
+    if (_busy) return tr('Please wait, another account is being created.');
     _busy = true;
     FirebaseApp? secondary;
     User? newUser;
     try {
       final loginIdRef = _db.collection('loginIds').doc(staff.staffId);
       if ((await loginIdRef.get()).exists) {
-        return 'Staff ID ${staff.staffId} is already in use.';
+        return tr('Staff ID {id} is already in use.', {'id': staff.staffId});
       }
 
       // A second Firebase app creates the account, so the admin stays signed
@@ -68,7 +69,7 @@ class StaffAdmin {
         password: staff.password,
       );
       newUser = cred.user;
-      if (newUser == null) return 'Could not create the account. Please try again.';
+      if (newUser == null) return tr('Could not create the account. Please try again.');
       try {
         await newUser.updateDisplayName(staff.name);
       } catch (_) {}
@@ -98,23 +99,26 @@ class StaffAdmin {
     } on FirebaseAuthException catch (e) {
       switch (e.code) {
         case 'email-already-in-use':
-          return 'The email ${staff.email} already has an account. If it belonged to a removed '
-              'staff member, delete it in Firebase Console > Authentication, or use another email.';
+          return tr(
+            'The email {email} already has an account. If it belonged to a removed '
+            'staff member, delete it in Firebase Console > Authentication, or use another email.',
+            {'email': staff.email},
+          );
         case 'invalid-email':
-          return 'That email address is not valid.';
+          return tr('That email address is not valid.');
         case 'weak-password':
-          return 'The password is too weak. Use at least 6 characters.';
+          return tr('The password is too weak. Use at least 6 characters.');
         case 'network-request-failed':
-          return 'No internet connection. Please try again.';
+          return tr('No internet connection. Please try again.');
         default:
-          return 'Could not create the account (${e.code}).';
+          return tr('Could not create the account ({code}).', {'code': e.code});
       }
     } on FirebaseException catch (e) {
       return e.code == 'permission-denied'
-          ? 'The database refused this. Make sure your admin profile has role "admin".'
-          : 'Could not save the staff profile (${e.code}).';
+          ? tr('The database refused this. Make sure your admin profile has role "admin".')
+          : tr('Could not save the staff profile ({code}).', {'code': e.code});
     } catch (e) {
-      return 'Could not create the account: $e';
+      return tr('Could not create the account: {error}', {'error': e});
     } finally {
       // If the profile wasn't saved, remove the half-made sign-in account so
       // the email can be used again.
@@ -151,22 +155,22 @@ class StaffAdmin {
       });
       return null;
     } on FirebaseException catch (e) {
-      return 'Could not save (${e.code}).';
+      return tr('Could not save ({code}).', {'code': e.code});
     }
   }
 
   /// Emails the staff member a link to choose a new password (free on Spark).
   static Future<String?> sendPasswordReset(StaffMember staff) async {
     if (!emailPattern.hasMatch(staff.email)) {
-      return '${staff.name} has no valid email address, so a reset link can\'t be sent.';
+      return tr("{name} has no valid email address, so a reset link can't be sent.", {'name': staff.name});
     }
     try {
       await FirebaseAuth.instance.sendPasswordResetEmail(email: staff.email);
       return null;
     } on FirebaseAuthException catch (e) {
       return e.code == 'user-not-found'
-          ? 'No sign-in account exists for ${staff.email}.'
-          : 'Could not send the email (${e.code}).';
+          ? tr('No sign-in account exists for {email}.', {'email': staff.email})
+          : tr('Could not send the email ({code}).', {'code': e.code});
     }
   }
 
@@ -190,7 +194,7 @@ class StaffAdmin {
       await userRef.delete();
       return null;
     } on FirebaseException catch (e) {
-      return 'Could not remove ${staff.name} (${e.code}).';
+      return tr('Could not remove {name} ({code}).', {'name': staff.name, 'code': e.code});
     }
   }
 }

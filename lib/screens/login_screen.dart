@@ -5,6 +5,7 @@ import 'package:lucide_icons_flutter/lucide_icons.dart';
 
 import '../config/app_config.dart';
 import '../services/demo_data.dart';
+import '../services/language.dart';
 import '../services/office_settings.dart';
 import '../services/session.dart';
 import '../widgets/app_shell.dart' show MamsLogo;
@@ -69,7 +70,7 @@ class _LoginScreenState extends State<LoginScreen> {
   Future<void> _login() async {
     if (_idController.text.isEmpty || _passwordController.text.isEmpty) {
       ScaffoldMessenger.of(context).showSnackBar(
-        const SnackBar(content: Text('Please fill in all fields')),
+        SnackBar(content: Text(tr('Please fill in all fields'))),
       );
       return;
     }
@@ -82,8 +83,8 @@ class _LoginScreenState extends State<LoginScreen> {
       if (resolvedEmail == null) {
         if (!mounted) return;
         ScaffoldMessenger.of(context).showSnackBar(
-          const SnackBar(
-            content: Text('User ID not found. Please check with admin.'),
+          SnackBar(
+            content: Text(tr('User ID not found. Please check with admin.')),
           ),
         );
         return;
@@ -106,9 +107,9 @@ class _LoginScreenState extends State<LoginScreen> {
         await _auth.signOut();
         if (!mounted) return;
         ScaffoldMessenger.of(context).showSnackBar(
-          const SnackBar(
+          SnackBar(
             content: Text(
-              'This account is not set up yet. Please check with admin.',
+              tr('This account is not set up yet. Please check with admin.'),
             ),
           ),
         );
@@ -132,20 +133,20 @@ class _LoginScreenState extends State<LoginScreen> {
         Navigator.pushReplacementNamed(context, '/staffHome');
       }
     } on FirebaseAuthException catch (e) {
-      String message = 'Login failed. Please check your credentials.';
+      String message = tr('Login failed. Please check your credentials.');
       if (e.code == 'user-not-found') {
-        message = 'No user found for that email/ID.';
+        message = tr('No user found for that email/ID.');
       } else if (e.code == 'wrong-password' || e.code == 'invalid-credential') {
         // Newer Firebase projects report a wrong password as invalid-credential.
-        message = 'Incorrect password.';
+        message = tr('Incorrect password.');
       } else if (e.code == 'too-many-requests') {
-        message = 'Too many attempts. Please wait a moment and try again.';
+        message = tr('Too many attempts. Please wait a moment and try again.');
       } else if (e.code == 'network-request-failed') {
-        message = 'No internet connection. Please check your network.';
+        message = tr('No internet connection. Please check your network.');
       } else if (e.code == 'invalid-email') {
-        message = 'Invalid email/ID format.';
+        message = tr('Invalid email/ID format.');
       } else if (e.code == 'user-disabled') {
-        message = 'This account has been disabled. Please check with admin.';
+        message = tr('This account has been disabled. Please check with admin.');
       }
       if (!mounted) return;
       ScaffoldMessenger.of(
@@ -155,18 +156,18 @@ class _LoginScreenState extends State<LoginScreen> {
       // Firestore errors (e.g. the database rules refusing the ID lookup).
       if (!mounted) return;
       final message = e.code == 'permission-denied'
-          ? 'Sign-in is blocked by the database settings (permission denied). '
-                'Ask the system admin to check the Firestore security rules.'
+          ? tr('Sign-in is blocked by the database settings (permission denied). '
+                'Ask the system admin to check the Firestore security rules.')
           : e.code == 'unavailable'
-          ? 'Cannot reach the server. Please check your internet connection.'
-          : 'Sign-in failed (${e.code}). Please try again.';
+          ? tr('Cannot reach the server. Please check your internet connection.')
+          : tr('Sign-in failed ({code}). Please try again.', {'code': e.code});
       ScaffoldMessenger.of(
         context,
       ).showSnackBar(SnackBar(content: Text(message)));
     } catch (e) {
       if (!mounted) return;
       ScaffoldMessenger.of(context).showSnackBar(
-        SnackBar(content: Text('Unexpected error: ${e.toString()}')),
+        SnackBar(content: Text(tr('Unexpected error: {error}', {'error': e}))),
       );
     } finally {
       if (mounted) setState(() => _isLoading = false);
@@ -218,6 +219,18 @@ class _LoginScreenState extends State<LoginScreen> {
                           color: MamsColors.sidebarText.withValues(alpha: 0.5),
                         ),
                       ),
+                      const SizedBox(height: MamsSpace.xs),
+                      // Named in its own language, so the people who need it can read it.
+                      Center(
+                        child: TextButton.icon(
+                          onPressed: Language.toggle,
+                          style: TextButton.styleFrom(
+                            foregroundColor: MamsColors.sidebarText,
+                          ),
+                          icon: const Icon(LucideIcons.languages, size: 16),
+                          label: Text(Language.other.label),
+                        ),
+                      ),
                     ],
                   ),
                 ),
@@ -231,7 +244,7 @@ class _LoginScreenState extends State<LoginScreen> {
 
   Widget _form() {
     final isStaff = role == 'Staff';
-    final idLabel = isStaff ? 'Staff ID' : 'Admin ID';
+    final idLabel = isStaff ? tr('Staff ID') : tr('Admin ID');
     final labelStyle = MamsText.body(weight: FontWeight.w500);
 
     return Column(
@@ -256,7 +269,7 @@ class _LoginScreenState extends State<LoginScreen> {
         ),
         const SizedBox(height: MamsSpace.xxl),
         MamsSegmented<String>(
-          options: const {'Staff': 'Staff', 'Admin': 'Admin'},
+          options: {'Staff': tr('Staff'), 'Admin': tr('Admin')},
           value: role,
           onChanged: (r) => setState(() => role = r),
         ),
@@ -267,10 +280,10 @@ class _LoginScreenState extends State<LoginScreen> {
           controller: _idController,
           textInputAction: TextInputAction.next,
           autofillHints: const [AutofillHints.username],
-          decoration: InputDecoration(hintText: 'Enter your $idLabel'),
+          decoration: InputDecoration(hintText: isStaff ? tr('Enter your Staff ID') : tr('Enter your Admin ID')),
         ),
         const SizedBox(height: MamsSpace.lg),
-        Text('Password', style: labelStyle),
+        Text(tr('Password'), style: labelStyle),
         const SizedBox(height: MamsSpace.sm),
         TextField(
           controller: _passwordController,
@@ -281,9 +294,9 @@ class _LoginScreenState extends State<LoginScreen> {
             if (!_isLoading) _login();
           },
           decoration: InputDecoration(
-            hintText: 'Enter your password',
+            hintText: tr('Enter your password'),
             suffixIcon: IconButton(
-              tooltip: _obscurePassword ? 'Show password' : 'Hide password',
+              tooltip: _obscurePassword ? tr('Show password') : tr('Hide password'),
               onPressed: () =>
                   setState(() => _obscurePassword = !_obscurePassword),
               icon: Icon(
@@ -297,8 +310,8 @@ class _LoginScreenState extends State<LoginScreen> {
         const SizedBox(height: MamsSpace.xxl),
         GoldButton(
           label: _isLoading
-              ? 'Signing in...'
-              : (isStaff ? 'Sign in as staff' : 'Sign in as admin'),
+              ? tr('Signing in...')
+              : (isStaff ? tr('Sign in as staff') : tr('Sign in as admin')),
           trailingArrow: !_isLoading,
           loading: _isLoading,
           expand: true,
@@ -351,7 +364,7 @@ class _DemoBox extends StatelessWidget {
               ),
               const SizedBox(width: MamsSpace.sm),
               Text(
-                'Try the demo',
+                tr('Try the demo'),
                 style: MamsText.body(weight: FontWeight.w700),
               ),
             ],
@@ -363,9 +376,9 @@ class _DemoBox extends StatelessWidget {
                 child: OutlinedButton.icon(
                   onPressed: enabled ? onStaff : null,
                   icon: const Icon(LucideIcons.userRound, size: 16),
-                  label: const FittedBox(
+                  label: FittedBox(
                     fit: BoxFit.scaleDown,
-                    child: Text('Demo staff', maxLines: 1, softWrap: false),
+                    child: Text(tr('Demo staff'), maxLines: 1, softWrap: false),
                   ),
                   style: _demoButtonStyle,
                 ),
@@ -375,9 +388,9 @@ class _DemoBox extends StatelessWidget {
                 child: OutlinedButton.icon(
                   onPressed: enabled ? onAdmin : null,
                   icon: const Icon(LucideIcons.shieldCheck, size: 16),
-                  label: const FittedBox(
+                  label: FittedBox(
                     fit: BoxFit.scaleDown,
-                    child: Text('Demo admin', maxLines: 1, softWrap: false),
+                    child: Text(tr('Demo admin'), maxLines: 1, softWrap: false),
                   ),
                   style: _demoButtonStyle,
                 ),

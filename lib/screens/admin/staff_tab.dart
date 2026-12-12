@@ -3,6 +3,7 @@ import 'package:flutter/services.dart';
 import 'package:lucide_icons_flutter/lucide_icons.dart';
 
 import '../../services/admin_data.dart';
+import '../../services/language.dart';
 import '../../services/session.dart';
 import '../../services/staff_admin.dart';
 import '../../widgets/attendance_row.dart' show EmptyState, DividedColumn;
@@ -35,14 +36,14 @@ class _StaffTabState extends State<StaffTab> {
       ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(message)));
 
   /// The public demo can't create, reset or remove accounts.
-  bool _blockedInDemo(String what) {
+  bool _blockedInDemo(String message) {
     if (!Session.isDemo) return false;
-    _toast('$what is turned off in the demo.');
+    _toast(message);
     return true;
   }
 
   Future<void> _add() async {
-    if (_blockedInDemo('Adding staff')) return;
+    if (_blockedInDemo(tr('Adding staff is turned off in the demo.'))) return;
     final message = await showDialog<String>(
       context: context,
       builder: (_) => const _CreateStaffDialog(),
@@ -55,7 +56,7 @@ class _StaffTabState extends State<StaffTab> {
       context: context,
       builder: (_) => _EditStaffDialog(staff: s),
     );
-    if (saved == true && mounted) _toast('Saved ${s.name}\'s details.');
+    if (saved == true && mounted) _toast(tr("Saved {name}'s details.", {'name': s.name}));
   }
 
   void _calendar(StaffMember s) {
@@ -65,39 +66,42 @@ class _StaffTabState extends State<StaffTab> {
   }
 
   Future<void> _reset(StaffMember s) async {
-    if (_blockedInDemo('Password reset')) return;
+    if (_blockedInDemo(tr('Password reset is turned off in the demo.'))) return;
     final ok = await showDialog<bool>(
       context: context,
       builder: (ctx) => AlertDialog(
-        title: const Text('Send password reset?'),
+        title: Text(tr('Send password reset?')),
         content: Text(
-          '${s.name} will get an email at ${s.email} with a link to choose a new password.',
+          tr('{name} will get an email at {email} with a link to choose a new password.', {
+            'name': s.name,
+            'email': s.email,
+          }),
         ),
         actions: [
-          TextButton(onPressed: () => Navigator.pop(ctx, false), child: const Text('Cancel')),
-          GoldButton(label: 'Send email', icon: LucideIcons.mail, onPressed: () => Navigator.pop(ctx, true)),
+          TextButton(onPressed: () => Navigator.pop(ctx, false), child: Text(tr('Cancel'))),
+          GoldButton(label: tr('Send email'), icon: LucideIcons.mail, onPressed: () => Navigator.pop(ctx, true)),
         ],
       ),
     );
     if (ok != true) return;
     final error = await StaffAdmin.sendPasswordReset(s);
-    if (mounted) _toast(error ?? 'Reset link sent to ${s.email}.');
+    if (mounted) _toast(error ?? tr('Reset link sent to {email}.', {'email': s.email}));
   }
 
   Future<void> _remove(StaffMember s) async {
-    if (_blockedInDemo('Removing staff')) return;
+    if (_blockedInDemo(tr('Removing staff is turned off in the demo.'))) return;
     final ok = await showDialog<bool>(
       context: context,
       builder: (ctx) => AlertDialog(
-        title: Text('Remove ${s.name}?'),
-        content: const Text(
-          'This deletes their profile, attendance and leave records, and they can no longer '
-          'sign in. It can\'t be undone.',
+        title: Text(tr('Remove {name}?', {'name': s.name})),
+        content: Text(
+          tr('This deletes their profile, attendance and leave records, and they can no longer '
+          'sign in. It can\'t be undone.'),
         ),
         actions: [
-          TextButton(onPressed: () => Navigator.pop(ctx, false), child: const Text('Cancel')),
+          TextButton(onPressed: () => Navigator.pop(ctx, false), child: Text(tr('Cancel'))),
           DangerOutlineButton(
-            label: 'Remove',
+            label: tr('Remove'),
             icon: LucideIcons.trash2,
             onPressed: () => Navigator.pop(ctx, true),
           ),
@@ -105,9 +109,9 @@ class _StaffTabState extends State<StaffTab> {
       ),
     );
     if (ok != true) return;
-    _toast('Removing ${s.name}…');
+    _toast(tr('Removing {name}…', {'name': s.name}));
     final error = await StaffAdmin.remove(s);
-    if (mounted) _toast(error ?? '${s.name} was removed.');
+    if (mounted) _toast(error ?? tr('{name} was removed.', {'name': s.name}));
   }
 
   @override
@@ -137,17 +141,17 @@ class _StaffTabState extends State<StaffTab> {
         } else if (data.staffError != null) {
           body = EmptyState(
             icon: LucideIcons.triangleAlert,
-            title: 'Staff could not load',
+            title: tr('Staff could not load'),
             message: data.staffError,
           );
         } else if (data.staff.isEmpty) {
-          body = const EmptyState(
+          body = EmptyState(
             icon: LucideIcons.userPlus,
-            title: 'No staff yet',
-            message: 'Add your first staff member to get started.',
+            title: tr('No staff yet'),
+            message: tr('Add your first staff member to get started.'),
           );
         } else if (list.isEmpty) {
-          body = EmptyState(icon: LucideIcons.searchX, title: 'No staff match "$_query"');
+          body = EmptyState(icon: LucideIcons.searchX, title: tr('No staff match "{query}"', {'query': _query}));
         } else {
           body = DividedColumn(
             children: [
@@ -167,8 +171,8 @@ class _StaffTabState extends State<StaffTab> {
           padding: EdgeInsets.all(pad),
           children: [
             MamsPanel(
-              title: 'Staff accounts',
-              trailing: GoldButton(label: 'Add staff', icon: LucideIcons.userPlus, onPressed: _add),
+              title: tr('Staff accounts'),
+              trailing: GoldButton(label: tr('Add staff'), icon: LucideIcons.userPlus, onPressed: _add),
               child: Column(
                 crossAxisAlignment: CrossAxisAlignment.stretch,
                 children: [
@@ -177,7 +181,7 @@ class _StaffTabState extends State<StaffTab> {
                       controller: _search,
                       onChanged: (v) => setState(() => _query = v),
                       decoration: InputDecoration(
-                        hintText: 'Search by name, ID, department or email',
+                        hintText: tr('Search by name, ID, department or email'),
                         prefixIcon: Icon(LucideIcons.search, size: 18, color: MamsColors.mutedText),
                       ),
                     ),
@@ -213,7 +217,10 @@ class _StaffRow extends StatelessWidget {
   Widget build(BuildContext context) {
     final s = staff;
     final muted = MamsText.body(size: 12, weight: FontWeight.w400, color: MamsColors.mutedText);
-    final balances = 'Annual ${s.annual} · Compassionate ${s.compassionate}';
+    final balances = tr('Annual {annual} · Compassionate {compassionate}', {
+      'annual': s.annual,
+      'compassionate': s.compassionate,
+    });
     return LayoutBuilder(
       builder: (context, constraints) {
         final wide = constraints.maxWidth >= 640;
@@ -252,7 +259,7 @@ class _StaffRow extends StatelessWidget {
                   Expanded(flex: 3, child: Text(balances, style: muted)),
                 ],
                 PopupMenuButton<String>(
-                  tooltip: 'Actions',
+                  tooltip: tr('Actions'),
                   icon: Icon(LucideIcons.ellipsisVertical, size: 18, color: MamsColors.mutedText),
                   shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(MamsRadius.control)),
                   color: MamsColors.card,
@@ -263,10 +270,10 @@ class _StaffRow extends StatelessWidget {
                     _ => onRemove(),
                   },
                   itemBuilder: (_) => [
-                    _item('calendar', LucideIcons.calendarDays, 'Attendance calendar'),
-                    _item('edit', LucideIcons.pencil, 'Edit details & leave'),
-                    _item('reset', LucideIcons.keyRound, 'Send password reset'),
-                    _item('remove', LucideIcons.trash2, 'Remove staff', danger: true),
+                    _item('calendar', LucideIcons.calendarDays, tr('Attendance calendar')),
+                    _item('edit', LucideIcons.pencil, tr('Edit details & leave')),
+                    _item('reset', LucideIcons.keyRound, tr('Send password reset')),
+                    _item('remove', LucideIcons.trash2, tr('Remove staff'), danger: true),
                   ],
                 ),
               ],
@@ -294,7 +301,7 @@ class _StaffRow extends StatelessWidget {
 
 String? _daysError(String? v) {
   final n = int.tryParse((v ?? '').trim());
-  if (n == null || n < 0 || n > 365) return '0 to 365';
+  if (n == null || n < 0 || n > 365) return tr('0 to 365');
   return null;
 }
 
@@ -348,7 +355,7 @@ class _CreateStaffDialogState extends State<_CreateStaffDialog> {
     final error = await StaffAdmin.create(staff);
     if (!mounted) return;
     if (error == null) {
-      Navigator.of(context).pop('Account created. ${staff.name} can sign in with Staff ID ${staff.staffId}.');
+      Navigator.of(context).pop(tr('Account created. {name} can sign in with Staff ID {id}.', {'name': staff.name, 'id': staff.staffId}));
     } else {
       setState(() {
         _busy = false;
@@ -360,19 +367,19 @@ class _CreateStaffDialogState extends State<_CreateStaffDialog> {
   @override
   Widget build(BuildContext context) {
     return AdminFormDialog(
-      title: 'Add staff',
+      title: tr('Add staff'),
       formKey: _formKey,
       busy: _busy,
       error: _error,
-      submitLabel: 'Create account',
+      submitLabel: tr('Create account'),
       onSubmit: _submit,
       fields: [
         TextFormField(
           controller: _name,
           enabled: !_busy,
           textCapitalization: TextCapitalization.words,
-          decoration: const InputDecoration(labelText: 'Full name'),
-          validator: (v) => (v ?? '').trim().length < 2 ? 'Enter the staff name' : null,
+          decoration: InputDecoration(labelText: tr('Full name')),
+          validator: (v) => (v ?? '').trim().length < 2 ? tr('Enter the staff name') : null,
         ),
         Row(
           crossAxisAlignment: CrossAxisAlignment.start,
@@ -381,10 +388,10 @@ class _CreateStaffDialogState extends State<_CreateStaffDialog> {
               child: TextFormField(
                 controller: _staffId,
                 enabled: !_busy,
-                decoration: const InputDecoration(labelText: 'Staff ID', hintText: 'e.g. 1002'),
+                decoration: InputDecoration(labelText: tr('Staff ID'), hintText: tr('e.g. 1002')),
                 validator: (v) => StaffAdmin.idPattern.hasMatch((v ?? '').trim())
                     ? null
-                    : 'Letters, numbers, - or _',
+                    : tr('Letters, numbers, - or _'),
               ),
             ),
             const SizedBox(width: MamsSpace.md),
@@ -393,7 +400,7 @@ class _CreateStaffDialogState extends State<_CreateStaffDialog> {
                 controller: _department,
                 enabled: !_busy,
                 textCapitalization: TextCapitalization.words,
-                decoration: const InputDecoration(labelText: 'Department', hintText: 'Optional'),
+                decoration: InputDecoration(labelText: tr('Department'), hintText: tr('Optional')),
               ),
             ),
           ],
@@ -402,22 +409,22 @@ class _CreateStaffDialogState extends State<_CreateStaffDialog> {
           controller: _email,
           enabled: !_busy,
           keyboardType: TextInputType.emailAddress,
-          decoration: const InputDecoration(labelText: 'Email', hintText: 'Used for password resets'),
+          decoration: InputDecoration(labelText: tr('Email'), hintText: tr('Used for password resets')),
           validator: (v) =>
-              StaffAdmin.emailPattern.hasMatch((v ?? '').trim()) ? null : 'Enter a valid email',
+              StaffAdmin.emailPattern.hasMatch((v ?? '').trim()) ? null : tr('Enter a valid email'),
         ),
         TextFormField(
           controller: _password,
           enabled: !_busy,
           obscureText: _obscure,
           decoration: InputDecoration(
-            labelText: 'Temporary password',
+            labelText: tr('Temporary password'),
             suffixIcon: IconButton(
               onPressed: () => setState(() => _obscure = !_obscure),
               icon: Icon(_obscure ? LucideIcons.eyeOff : LucideIcons.eye, size: 18),
             ),
           ),
-          validator: (v) => (v ?? '').length < 6 ? 'At least 6 characters' : null,
+          validator: (v) => (v ?? '').length < 6 ? tr('At least 6 characters') : null,
         ),
         _BalanceFields(annual: _annual, compassionate: _compassionate, enabled: !_busy),
       ],
@@ -480,28 +487,28 @@ class _EditStaffDialogState extends State<_EditStaffDialog> {
   Widget build(BuildContext context) {
     final s = widget.staff;
     return AdminFormDialog(
-      title: 'Edit ${s.name}',
-      subtitle: 'Staff ID ${s.staffId.isEmpty ? '—' : s.staffId} · ${s.email}',
+      title: tr('Edit {name}', {'name': s.name}),
+      subtitle: tr('Staff ID {id} · {email}', {'id': s.staffId.isEmpty ? '—' : s.staffId, 'email': s.email}),
       formKey: _formKey,
       busy: _busy,
       error: _error,
-      submitLabel: 'Save',
+      submitLabel: tr('Save'),
       onSubmit: _submit,
       fields: [
         TextFormField(
           controller: _name,
           enabled: !_busy,
           textCapitalization: TextCapitalization.words,
-          decoration: const InputDecoration(labelText: 'Full name'),
-          validator: (v) => (v ?? '').trim().length < 2 ? 'Enter the staff name' : null,
+          decoration: InputDecoration(labelText: tr('Full name')),
+          validator: (v) => (v ?? '').trim().length < 2 ? tr('Enter the staff name') : null,
         ),
         TextFormField(
           controller: _department,
           enabled: !_busy,
           textCapitalization: TextCapitalization.words,
-          decoration: const InputDecoration(labelText: 'Department'),
+          decoration: InputDecoration(labelText: tr('Department')),
         ),
-        _BalanceFields(annual: _annual, compassionate: _compassionate, enabled: !_busy, label: 'Leave days left'),
+        _BalanceFields(annual: _annual, compassionate: _compassionate, enabled: !_busy, label: tr('Leave days left')),
       ],
     );
   }
@@ -512,20 +519,25 @@ class _BalanceFields extends StatelessWidget {
     required this.annual,
     required this.compassionate,
     required this.enabled,
-    this.label = 'Starting leave days',
+    this.label,
   });
 
   final TextEditingController annual;
   final TextEditingController compassionate;
   final bool enabled;
-  final String label;
+
+  /// Defaults to "Starting leave days".
+  final String? label;
 
   @override
   Widget build(BuildContext context) {
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
-        Text(label, style: MamsText.body(size: 13, weight: FontWeight.w500, color: MamsColors.mutedText)),
+        Text(
+          label ?? tr('Starting leave days'),
+          style: MamsText.body(size: 13, weight: FontWeight.w500, color: MamsColors.mutedText),
+        ),
         const SizedBox(height: MamsSpace.sm),
         Row(
           crossAxisAlignment: CrossAxisAlignment.start,
@@ -536,7 +548,7 @@ class _BalanceFields extends StatelessWidget {
                 enabled: enabled,
                 keyboardType: TextInputType.number,
                 inputFormatters: _digitsOnly,
-                decoration: const InputDecoration(labelText: 'Annual'),
+                decoration: InputDecoration(labelText: tr('Annual')),
                 validator: _daysError,
               ),
             ),
@@ -547,7 +559,7 @@ class _BalanceFields extends StatelessWidget {
                 enabled: enabled,
                 keyboardType: TextInputType.number,
                 inputFormatters: _digitsOnly,
-                decoration: const InputDecoration(labelText: 'Compassionate'),
+                decoration: InputDecoration(labelText: tr('Compassionate')),
                 validator: _daysError,
               ),
             ),

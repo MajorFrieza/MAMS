@@ -1,5 +1,6 @@
 import 'package:flutter/material.dart';
 
+import '../../services/language.dart';
 import '../../widgets/ui/ui.dart';
 
 /// Shared dialog frame: title, fields with spacing, error line and actions.
@@ -71,7 +72,7 @@ class AdminFormDialog extends StatelessWidget {
       ),
       actions: [
         if (secondaryAction != null) secondaryAction!,
-        TextButton(onPressed: busy ? null : () => Navigator.of(context).pop(), child: const Text('Cancel')),
+        TextButton(onPressed: busy ? null : () => Navigator.of(context).pop(), child: Text(tr('Cancel'))),
         GoldButton(label: submitLabel, loading: busy, onPressed: onSubmit),
       ],
     );

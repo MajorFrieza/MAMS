@@ -2,6 +2,7 @@ import 'package:cloud_firestore/cloud_firestore.dart';
 import 'package:file_picker/file_picker.dart';
 import 'package:flutter/foundation.dart';
 import 'package:image/image.dart' as img;
+import 'language.dart';
 
 /// Leave attachments (medical certificates etc.) stored in Firestore.
 ///
@@ -36,15 +37,18 @@ class LeaveAttachments {
   static Future<PreparedAttachment> prepare(PlatformFile file) async {
     final bytes = file.bytes;
     if (bytes == null) {
-      throw const AttachmentException('Could not read the file. Please pick it again.');
+      throw AttachmentException(tr('Could not read the file. Please pick it again.'));
     }
     final ext = (file.extension ?? file.name.split('.').last).toLowerCase();
 
     if (ext == 'pdf') {
       if (bytes.length > maxBytes) {
         throw AttachmentException(
-          'This PDF is ${formatSize(bytes.length)}. The limit is ${formatSize(maxBytes)}. '
-          'Try scanning at a lower quality, or attach a photo instead.',
+          tr(
+            'This PDF is {size}. The limit is {limit}. '
+            'Try scanning at a lower quality, or attach a photo instead.',
+            {'size': formatSize(bytes.length), 'limit': formatSize(maxBytes)},
+          ),
         );
       }
       return PreparedAttachment(name: file.name, contentType: 'application/pdf', bytes: bytes);
@@ -61,8 +65,8 @@ class LeaveAttachments {
       }
       final shrunk = await compute(_shrinkImage, bytes);
       if (shrunk == null) {
-        throw const AttachmentException(
-          'This photo could not be resized to fit. Please try a different photo.',
+        throw AttachmentException(
+          tr('This photo could not be resized to fit. Please try a different photo.'),
         );
       }
       final baseName = file.name.contains('.')
@@ -76,7 +80,7 @@ class LeaveAttachments {
       );
     }
 
-    throw const AttachmentException('Only PDF, JPG and PNG files can be attached.');
+    throw AttachmentException(tr('Only PDF, JPG and PNG files can be attached.'));
   }
 
   /// Adds the attachment document to [batch] alongside the leave request, so
@@ -103,10 +107,10 @@ class LeaveAttachments {
     final data = snap.data();
     final blob = data?['data'];
     if (data == null || blob is! Blob) {
-      throw const AttachmentException('This attachment could not be found.');
+      throw AttachmentException(tr('This attachment could not be found.'));
     }
     return StoredAttachment(
-      name: (data['name'] ?? 'Attachment').toString(),
+      name: (data['name'] ?? tr('Attachment')).toString(),
       contentType: (data['contentType'] ?? '').toString(),
       bytes: blob.bytes,
     );

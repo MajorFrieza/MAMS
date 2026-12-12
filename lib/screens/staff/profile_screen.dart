@@ -3,6 +3,7 @@ import 'package:firebase_auth/firebase_auth.dart';
 import 'package:flutter/material.dart';
 import 'package:lucide_icons_flutter/lucide_icons.dart';
 
+import '../../services/language.dart';
 import '../../services/office_settings.dart';
 import '../../services/working_hours.dart';
 import '../../utils/formatters.dart';
@@ -26,7 +27,7 @@ class _ProfileScreenState extends State<ProfileScreen> {
   String email = '';
   String department = '';
   String position = '';
-  String joinDate = '';
+  DateTime? joinDate;
   String status = '';
 
   @override
@@ -45,7 +46,7 @@ class _ProfileScreenState extends State<ProfileScreen> {
       if (uid == null) {
         setState(() {
           _loadingProfile = false;
-          _profileError = 'Not signed in';
+          _profileError = tr('Not signed in');
         });
         return;
       }
@@ -71,17 +72,17 @@ class _ProfileScreenState extends State<ProfileScreen> {
         if (createdAtField != null) {
           try {
             if (createdAtField is Timestamp) {
-              joinDate = formatDate(createdAtField.toDate());
+              joinDate = createdAtField.toDate();
             } else if (createdAtField is String) {
-              joinDate = formatDate(DateTime.parse(createdAtField));
+              joinDate = DateTime.parse(createdAtField);
             } else if (createdAtField is DateTime) {
-              joinDate = formatDate(createdAtField);
+              joinDate = createdAtField;
             }
           } catch (_) {
             // ignore parse errors
           }
         } else if (FirebaseAuth.instance.currentUser?.metadata.creationTime != null) {
-          joinDate = formatDate(FirebaseAuth.instance.currentUser!.metadata.creationTime!);
+          joinDate = FirebaseAuth.instance.currentUser!.metadata.creationTime;
         }
         status = (data['status'] ?? 'Active').toString();
         _loadingProfile = false;
@@ -90,7 +91,7 @@ class _ProfileScreenState extends State<ProfileScreen> {
       if (!mounted) return;
       setState(() {
         _loadingProfile = false;
-        _profileError = 'Failed to load profile';
+        _profileError = tr('Failed to load profile');
       });
     }
   }
@@ -140,20 +141,20 @@ class _ProfileScreenState extends State<ProfileScreen> {
     }
     if (_profileError != null) {
       return MamsPanel(
-        child: EmptyState(icon: LucideIcons.triangleAlert, title: _profileError!, message: 'Pull down to try again.'),
+        child: EmptyState(icon: LucideIcons.triangleAlert, title: _profileError!, message: tr('Pull down to try again.')),
       );
     }
 
     final roleLabel = position.isNotEmpty
         ? position
-        : (role.isEmpty ? 'Staff' : '${role[0].toUpperCase()}${role.substring(1)}');
+        : (role.isEmpty ? tr('Staff') : tr('${role[0].toUpperCase()}${role.substring(1)}'));
     return StaffProfileCard(
       name: name,
       subtitle: department.isEmpty ? roleLabel : '$roleLabel · $department',
       staffId: staffId,
       email: email,
       department: department,
-      joined: joinDate,
+      joined: joinDate == null ? '' : formatDate(joinDate!),
     );
   }
 
@@ -166,7 +167,7 @@ class _ProfileScreenState extends State<ProfileScreen> {
     final muted = MamsText.body(size: 13, weight: FontWeight.w400, color: MamsColors.mutedText);
     return [
       const SizedBox(height: MamsSpace.lg),
-      Text('Upcoming public holidays', style: MamsText.body(weight: FontWeight.w600)),
+      Text(tr('Upcoming public holidays'), style: MamsText.body(weight: FontWeight.w600)),
       const SizedBox(height: MamsSpace.xs),
       for (final h in next)
         Padding(
@@ -183,7 +184,7 @@ class _ProfileScreenState extends State<ProfileScreen> {
 
   Widget _hoursPanel() {
     return MamsPanel(
-      title: 'Working hours',
+      title: tr('Working hours'),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
@@ -220,7 +221,7 @@ class _ProfileScreenState extends State<ProfileScreen> {
               borderRadius: BorderRadius.circular(MamsRadius.control),
             ),
             child: Text(
-              'Check-ins after the start time are marked Late automatically.',
+              tr('Check-ins after the start time are marked Late automatically.'),
               style: MamsText.body(size: 12, weight: FontWeight.w400, color: MamsColors.onAccent),
             ),
           ),
@@ -253,10 +254,10 @@ class StaffProfileCard extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final fields = [
-      ('Staff ID', staffId),
-      ('Email', email),
-      ('Department', department),
-      ('Joined', joined),
+      (tr('Staff ID'), staffId),
+      (tr('Email'), email),
+      (tr('Department'), department),
+      (tr('Joined'), joined),
     ];
 
     return Container(
@@ -297,7 +298,7 @@ class StaffProfileCard extends StatelessWidget {
                   child: Column(
                     crossAxisAlignment: CrossAxisAlignment.start,
                     children: [
-                      Text(name.isEmpty ? 'Unnamed staff' : name, style: MamsText.display(size: 24)),
+                      Text(name.isEmpty ? tr('Unnamed staff') : name, style: MamsText.display(size: 24)),
                       Text(
                         subtitle,
                         style: MamsText.body(weight: FontWeight.w400, color: MamsColors.mutedText),

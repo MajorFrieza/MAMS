@@ -1,3 +1,4 @@
+import 'language.dart';
 import 'office_settings.dart';
 
 /// Office hours and holidays, from the office's settings (see
@@ -45,14 +46,14 @@ class WorkingHours {
   /// "8:30 AM – 5:30 PM", or "Closed".
   static String getFormattedHours(int weekday) {
     final h = _settings.hours[weekday];
-    if (h == null) return 'Closed';
+    if (h == null) return tr('Closed');
     return '${formatMinutes(h.start)} – ${formatMinutes(h.end)}';
   }
 
   /// Hours for the calendar day [day]: the holiday's name on a holiday.
   static String describeDay(DateTime day) {
     final holiday = holidayOn(day);
-    return holiday != null ? 'Closed for ${holiday.name}' : getFormattedHours(day.weekday);
+    return holiday != null ? tr('Closed for {name}', {'name': holiday.name}) : getFormattedHours(day.weekday);
   }
 
   /// "8:30 AM" for 510.

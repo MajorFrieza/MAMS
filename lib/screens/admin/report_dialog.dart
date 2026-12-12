@@ -7,6 +7,7 @@ import 'package:lucide_icons_flutter/lucide_icons.dart';
 
 import '../../services/admin_data.dart';
 import '../../services/attendance_month.dart';
+import '../../services/language.dart';
 import '../../services/month_report.dart';
 import '../../utils/formatters.dart';
 import '../../widgets/ui/ui.dart';
@@ -72,7 +73,7 @@ class _ReportDialogState extends State<_ReportDialog> {
       final report = await _build();
       final Uint8List bytes = kind == 'pdf' ? await report.toPdf() : report.toCsvBytes();
       final path = await FilePicker.platform.saveFile(
-        dialogTitle: 'Save report',
+        dialogTitle: tr('Save report'),
         fileName: report.fileName(kind),
         type: FileType.custom,
         allowedExtensions: [kind],
@@ -85,14 +86,14 @@ class _ReportDialogState extends State<_ReportDialog> {
       final cancelled = path == null && !kIsWeb;
       Navigator.of(context).pop();
       if (!cancelled) {
-        messenger.showSnackBar(SnackBar(content: Text('Saved ${report.fileName(kind)}')));
+        messenger.showSnackBar(SnackBar(content: Text(tr('Saved {file}', {'file': report.fileName(kind)}))));
       }
     } catch (e) {
       debugPrint('Report: $e');
       if (!mounted) return;
       setState(() {
         _busy = null;
-        _error = 'The report could not be made. Check your internet connection, then try again.';
+        _error = tr('The report could not be made. Check your internet connection, then try again.');
       });
     }
   }
@@ -103,7 +104,7 @@ class _ReportDialogState extends State<_ReportDialog> {
     final muted = MamsText.body(size: 13, weight: FontWeight.w400, color: MamsColors.mutedText);
     return AlertDialog(
       insetPadding: const EdgeInsets.symmetric(horizontal: MamsSpace.lg, vertical: MamsSpace.xxl),
-      title: Text('Monthly report', style: MamsText.display(size: 20)),
+      title: Text(tr('Monthly report'), style: MamsText.display(size: 20)),
       content: SizedBox(
         width: 420,
         child: Column(
@@ -111,8 +112,10 @@ class _ReportDialogState extends State<_ReportDialog> {
           crossAxisAlignment: CrossAxisAlignment.stretch,
           children: [
             Text(
-              'Everyone\'s attendance for the month: days on time, late, on leave and absent, '
-              'hours worked and every check-in.',
+              tr(
+                'Everyone\'s attendance for the month: days on time, late, on leave and absent, '
+                'hours worked and every check-in.',
+              ),
               style: muted,
             ),
             const SizedBox(height: MamsSpace.lg),
@@ -120,7 +123,7 @@ class _ReportDialogState extends State<_ReportDialog> {
               children: [
                 MamsIconButton(
                   icon: LucideIcons.chevronLeft,
-                  tooltip: 'Previous month',
+                  tooltip: tr('Previous month'),
                   onPressed: busy
                       ? null
                       : () => setState(() => _month = DateTime(_month.year, _month.month - 1)),
@@ -136,7 +139,7 @@ class _ReportDialogState extends State<_ReportDialog> {
                   opacity: _month == _thisMonth ? 0.35 : 1,
                   child: MamsIconButton(
                     icon: LucideIcons.chevronRight,
-                    tooltip: 'Next month',
+                    tooltip: tr('Next month'),
                     onPressed: busy || _month == _thisMonth
                         ? null
                         : () => setState(() => _month = DateTime(_month.year, _month.month + 1)),
@@ -146,7 +149,7 @@ class _ReportDialogState extends State<_ReportDialog> {
             ),
             const SizedBox(height: MamsSpace.xl),
             GoldButton(
-              label: 'Download PDF',
+              label: tr('Download PDF'),
               icon: LucideIcons.fileText,
               loading: _busy == 'pdf',
               onPressed: busy ? null : () => _save('pdf'),
@@ -157,11 +160,11 @@ class _ReportDialogState extends State<_ReportDialog> {
               icon: _busy == 'csv'
                   ? const SizedBox(width: 16, height: 16, child: CircularProgressIndicator(strokeWidth: 2))
                   : const Icon(LucideIcons.sheet, size: 18),
-              label: const Text('Download spreadsheet (CSV)'),
+              label: Text(tr('Download spreadsheet (CSV)')),
             ),
             const SizedBox(height: MamsSpace.sm),
             Text(
-              'The spreadsheet opens in Excel or Google Sheets.',
+              tr('The spreadsheet opens in Excel or Google Sheets.'),
               style: muted,
               textAlign: TextAlign.center,
             ),
@@ -176,7 +179,7 @@ class _ReportDialogState extends State<_ReportDialog> {
         ),
       ),
       actions: [
-        TextButton(onPressed: busy ? null : () => Navigator.of(context).pop(), child: const Text('Close')),
+        TextButton(onPressed: busy ? null : () => Navigator.of(context).pop(), child: Text(tr('Close'))),
       ],
     );
   }

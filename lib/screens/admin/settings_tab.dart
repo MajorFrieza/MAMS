@@ -4,6 +4,7 @@ import 'package:lucide_icons_flutter/lucide_icons.dart';
 import 'package:url_launcher/url_launcher.dart';
 
 import '../../services/admin_data.dart';
+import '../../services/language.dart';
 import '../../services/location_service.dart';
 import '../../services/office_settings.dart';
 import '../../services/session.dart';
@@ -87,7 +88,7 @@ class _SettingsTabState extends State<SettingsTab> {
     for (final entry in next.hours.entries) {
       final h = entry.value;
       if (h != null && h.end <= h.start) {
-        _toast('${weekdayName(entry.key)} closes before it opens. Check its hours.');
+        _toast(tr('{day} closes before it opens. Check its hours.', {'day': weekdayName(entry.key)}));
         return;
       }
     }
@@ -98,12 +99,12 @@ class _SettingsTabState extends State<SettingsTab> {
       _reset(next);
       _toast(
         Session.isDemo
-            ? 'Saved. In the demo, this changes only the demo office.'
-            : 'Saved. Staff see the changes next time they open the app.',
+            ? tr('Saved. In the demo, this changes only the demo office.')
+            : tr('Saved. Staff see the changes next time they open the app.'),
       );
     } catch (e) {
       debugPrint('Save settings: $e');
-      if (mounted) _toast('Could not save. Check your internet connection, then try again.');
+      if (mounted) _toast(tr('Could not save. Check your internet connection, then try again.'));
     } finally {
       if (mounted) setState(() => _saving = false);
     }
@@ -115,14 +116,16 @@ class _SettingsTabState extends State<SettingsTab> {
     if (!mounted) return;
     setState(() => _locating = false);
     if (pos == null) {
-      _toast('Could not read this device\'s location. Allow location access, then try again.');
+      _toast(tr('Could not read this device\'s location. Allow location access, then try again.'));
       return;
     }
     setState(() {
       _lat.text = pos.latitude.toStringAsFixed(6);
       _lng.text = pos.longitude.toStringAsFixed(6);
     });
-    _toast('Location set to where this device is (±${pos.accuracy.round()} m). Save to keep it.');
+    _toast(
+      tr('Location set to where this device is (±{n} m). Save to keep it.', {'n': pos.accuracy.round()}),
+    );
   }
 
   Future<void> _openMap() async {
@@ -131,7 +134,7 @@ class _SettingsTabState extends State<SettingsTab> {
       Uri.parse('https://www.google.com/maps/search/?api=1&query=${s.lat},${s.lng}'),
       mode: LaunchMode.externalApplication,
     );
-    if (!ok && mounted) _toast('Could not open the map.');
+    if (!ok && mounted) _toast(tr('Could not open the map.'));
   }
 
   Future<void> _pickTime(int weekday, {required bool start}) async {
@@ -155,7 +158,7 @@ class _SettingsTabState extends State<SettingsTab> {
       _draft = _draft.copyWith(
         hours: {
           ..._draft.hours,
-          weekday: open ? (OfficeSettings.defaults.hours[weekday] ?? const DayHours(510, 1050)) : null,
+          weekday: open ? (OfficeSettings.defaults.hours[weekday] ?? DayHours(510, 1050)) : null,
         },
       );
     });
@@ -165,7 +168,7 @@ class _SettingsTabState extends State<SettingsTab> {
     final holiday = await showDialog<Holiday>(context: context, builder: (_) => const _HolidayDialog());
     if (holiday == null) return;
     if (_draft.holidayOn(holiday.date) != null) {
-      _toast('${formatDate(holiday.date)} is already a holiday.');
+      _toast(tr('{date} is already a holiday.', {'date': formatDate(holiday.date)}));
       return;
     }
     setState(() {
@@ -193,9 +196,9 @@ class _SettingsTabState extends State<SettingsTab> {
         padding: EdgeInsets.all(pad),
         children: [
           if (Session.isDemo) ...[
-            const _Note(
+            _Note(
               icon: LucideIcons.info,
-              text: 'This is the demo office. Changes here affect only the demo, never a real office.',
+              text: tr('This is the demo office. Changes here affect only the demo, never a real office.'),
             ),
             const SizedBox(height: MamsSpace.lg),
           ],
@@ -243,35 +246,35 @@ class _SettingsTabState extends State<SettingsTab> {
           const SizedBox(width: MamsSpace.sm),
           Expanded(
             child: Text(
-              'You have unsaved changes.',
+              tr('You have unsaved changes.'),
               style: MamsText.body(size: 13, weight: FontWeight.w500, color: MamsColors.onAccent),
             ),
           ),
-          TextButton(onPressed: _saving ? null : () => _reset(_saved), child: const Text('Discard')),
+          TextButton(onPressed: _saving ? null : () => _reset(_saved), child: Text(tr('Discard'))),
           const SizedBox(width: MamsSpace.xs),
-          GoldButton(label: 'Save changes', loading: _saving, onPressed: _save),
+          GoldButton(label: tr('Save changes'), loading: _saving, onPressed: _save),
         ],
       ),
     );
   }
 
   Widget _officePanel() {
-    String? number(String? v, double min, double max, String what) {
+    String? number(String? v, double min, double max, String problem) {
       final n = double.tryParse((v ?? '').trim());
-      if (n == null || n < min || n > max) return 'Enter a $what';
+      if (n == null || n < min || n > max) return problem;
       return null;
     }
 
     return MamsPanel(
-      title: 'Office',
+      title: tr('Office'),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
           TextFormField(
             controller: _name,
             maxLength: 80,
-            decoration: const InputDecoration(labelText: 'Office name', counterText: ''),
-            validator: (v) => (v ?? '').trim().isEmpty ? 'Enter a name' : null,
+            decoration: InputDecoration(labelText: tr('Office name'), counterText: ''),
+            validator: (v) => (v ?? '').trim().isEmpty ? tr('Enter a name') : null,
           ),
           const SizedBox(height: MamsSpace.md),
           Row(
@@ -280,8 +283,8 @@ class _SettingsTabState extends State<SettingsTab> {
                 child: TextFormField(
                   controller: _lat,
                   keyboardType: const TextInputType.numberWithOptions(decimal: true, signed: true),
-                  decoration: const InputDecoration(labelText: 'Latitude'),
-                  validator: (v) => number(v, -90, 90, 'latitude'),
+                  decoration: InputDecoration(labelText: tr('Latitude')),
+                  validator: (v) => number(v, -90, 90, tr('Enter a latitude')),
                 ),
               ),
               const SizedBox(width: MamsSpace.md),
@@ -289,8 +292,8 @@ class _SettingsTabState extends State<SettingsTab> {
                 child: TextFormField(
                   controller: _lng,
                   keyboardType: const TextInputType.numberWithOptions(decimal: true, signed: true),
-                  decoration: const InputDecoration(labelText: 'Longitude'),
-                  validator: (v) => number(v, -180, 180, 'longitude'),
+                  decoration: InputDecoration(labelText: tr('Longitude')),
+                  validator: (v) => number(v, -180, 180, tr('Enter a longitude')),
                 ),
               ),
             ],
@@ -305,12 +308,12 @@ class _SettingsTabState extends State<SettingsTab> {
                 icon: _locating
                     ? const SizedBox(width: 16, height: 16, child: CircularProgressIndicator(strokeWidth: 2))
                     : const Icon(LucideIcons.locateFixed, size: 18),
-                label: const Text('Use this device\'s location'),
+                label: Text(tr('Use this device\'s location')),
               ),
               OutlinedButton.icon(
                 onPressed: _openMap,
                 icon: const Icon(LucideIcons.map, size: 18),
-                label: const Text('Check on a map'),
+                label: Text(tr('Check on a map')),
               ),
             ],
           ),
@@ -319,13 +322,14 @@ class _SettingsTabState extends State<SettingsTab> {
             controller: _radius,
             keyboardType: TextInputType.number,
             inputFormatters: [FilteringTextInputFormatter.digitsOnly],
-            decoration: const InputDecoration(
-              labelText: 'Check-in range (metres)',
-              helperText:
-                  'Staff must be this close to the office to check in. 100 to 200 m suits most offices.',
+            decoration: InputDecoration(
+              labelText: tr('Check-in range (metres)'),
+              helperText: tr(
+                'Staff must be this close to the office to check in. 100 to 200 m suits most offices.',
+              ),
               helperMaxLines: 2,
             ),
-            validator: (v) => number(v, 20, 5000, 'range from 20 to 5000 m'),
+            validator: (v) => number(v, 20, 5000, tr('Enter a range from 20 to 5000 m')),
           ),
         ],
       ),
@@ -347,7 +351,7 @@ class _SettingsTabState extends State<SettingsTab> {
     }
 
     return MamsPanel(
-      title: 'Office hours',
+      title: tr('Office hours'),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
@@ -355,7 +359,7 @@ class _SettingsTabState extends State<SettingsTab> {
             children: [
               for (var d = 1; d <= 7; d++)
                 Padding(
-                  padding: const EdgeInsets.symmetric(vertical: MamsSpace.sm),
+                  padding: EdgeInsets.symmetric(vertical: MamsSpace.sm),
                   child: Row(
                     children: [
                       SizedBox(
@@ -367,16 +371,16 @@ class _SettingsTabState extends State<SettingsTab> {
                         onChanged: (open) => _setOpen(d, open),
                         activeTrackColor: MamsColors.gold,
                       ),
-                      const SizedBox(width: MamsSpace.sm),
+                      SizedBox(width: MamsSpace.sm),
                       Expanded(
                         child: _draft.hours[d] == null
-                            ? Text('Closed', style: muted)
+                            ? Text(tr('Closed'), style: muted)
                             : Wrap(
                                 crossAxisAlignment: WrapCrossAlignment.center,
                                 spacing: MamsSpace.xs,
                                 children: [
                                   time(d, start: true),
-                                  Text('to', style: muted),
+                                  Text(tr('to'), style: muted),
                                   time(d, start: false),
                                 ],
                               ),
@@ -386,11 +390,12 @@ class _SettingsTabState extends State<SettingsTab> {
                 ),
             ],
           ),
-          const SizedBox(height: MamsSpace.md),
-          const _Note(
+          SizedBox(height: MamsSpace.md),
+          _Note(
             icon: LucideIcons.timerReset,
-            text:
-                'A check-in after the opening time is Late. Changing the hours changes how past days show too.',
+            text: tr(
+              'A check-in after the opening time is Late. Changing the hours changes how past days show too.',
+            ),
           ),
         ],
       ),
@@ -425,7 +430,7 @@ class _SettingsTabState extends State<SettingsTab> {
                 ],
               ),
             ),
-            const SizedBox(width: MamsSpace.md),
+            SizedBox(width: MamsSpace.md),
             Expanded(
               child: Column(
                 crossAxisAlignment: CrossAxisAlignment.start,
@@ -442,7 +447,7 @@ class _SettingsTabState extends State<SettingsTab> {
               ),
             ),
             IconButton(
-              tooltip: 'Remove ${h.name}',
+              tooltip: tr('Remove {name}', {'name': h.name}),
               onPressed: () => _removeHoliday(h),
               icon: Icon(LucideIcons.trash2, size: 18, color: MamsColors.mutedText),
             ),
@@ -452,37 +457,37 @@ class _SettingsTabState extends State<SettingsTab> {
     }
 
     return MamsPanel(
-      title: 'Public holidays',
-      trailing: GoldButton(label: 'Add', icon: LucideIcons.plus, onPressed: _addHoliday),
+      title: tr('Public holidays'),
+      trailing: GoldButton(label: tr('Add'), icon: LucideIcons.plus, onPressed: _addHoliday),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
           if (_draft.holidays.isEmpty)
-            const EmptyState(
+            EmptyState(
               icon: LucideIcons.calendarHeart,
-              title: 'No holidays yet',
-              message: 'Add the days the office is closed. They won\'t count as absences.',
+              title: tr('No holidays yet'),
+              message: tr('Add the days the office is closed. They won\'t count as absences.'),
             )
           else ...[
             if (upcoming.isEmpty)
               Text(
-                'No holidays coming up.',
+                tr('No holidays coming up.'),
                 style: MamsText.body(size: 13, weight: FontWeight.w400, color: MamsColors.mutedText),
               ),
             for (final h in upcoming) row(h),
             if (past.isNotEmpty) ...[
-              const SizedBox(height: MamsSpace.md),
+              SizedBox(height: MamsSpace.md),
               Text(
-                'PAST',
+                tr('PAST'),
                 style: MamsText.body(size: 11, weight: FontWeight.w600, color: MamsColors.mutedText),
               ),
               for (final h in past.reversed) row(h, faded: true),
             ],
           ],
-          const SizedBox(height: MamsSpace.md),
-          const _Note(
+          SizedBox(height: MamsSpace.md),
+          _Note(
             icon: LucideIcons.calendarCheck,
-            text: 'Holidays show on every calendar and are left out of absences and reports.',
+            text: tr('Holidays show on every calendar and are left out of absences and reports.'),
           ),
         ],
       ),
@@ -554,7 +559,7 @@ class _HolidayDialogState extends State<_HolidayDialog> {
   void _submit() {
     final name = _name.text.trim();
     if (_date == null || name.isEmpty) {
-      setState(() => _error = _date == null ? 'Pick the date.' : 'Enter the holiday\'s name.');
+      setState(() => _error = _date == null ? tr('Pick the date.') : tr('Enter the holiday\'s name.'));
       return;
     }
     Navigator.of(context).pop(Holiday(DateTime(_date!.year, _date!.month, _date!.day), name));
@@ -563,7 +568,7 @@ class _HolidayDialogState extends State<_HolidayDialog> {
   @override
   Widget build(BuildContext context) {
     return AlertDialog(
-      title: Text('Add a public holiday', style: MamsText.display(size: 20)),
+      title: Text(tr('Add a public holiday'), style: MamsText.display(size: 20)),
       content: SizedBox(
         width: 380,
         child: Column(
@@ -573,16 +578,16 @@ class _HolidayDialogState extends State<_HolidayDialog> {
             OutlinedButton.icon(
               onPressed: _pickDate,
               icon: const Icon(LucideIcons.calendar, size: 18),
-              label: Text(_date == null ? 'Pick the date' : formatLongDate(_date!)),
+              label: Text(_date == null ? tr('Pick the date') : formatLongDate(_date!)),
             ),
             const SizedBox(height: MamsSpace.md),
             TextField(
               controller: _name,
               maxLength: 60,
               textCapitalization: TextCapitalization.words,
-              decoration: const InputDecoration(
-                labelText: 'Name',
-                hintText: 'e.g. Hari Raya Aidilfitri',
+              decoration: InputDecoration(
+                labelText: tr('Name'),
+                hintText: tr('e.g. Hari Raya Aidilfitri'),
                 counterText: '',
               ),
               onSubmitted: (_) => _submit(),
@@ -598,8 +603,8 @@ class _HolidayDialogState extends State<_HolidayDialog> {
         ),
       ),
       actions: [
-        TextButton(onPressed: () => Navigator.of(context).pop(), child: const Text('Cancel')),
-        GoldButton(label: 'Add holiday', onPressed: _submit),
+        TextButton(onPressed: () => Navigator.of(context).pop(), child: Text(tr('Cancel'))),
+        GoldButton(label: tr('Add holiday'), onPressed: _submit),
       ],
     );
   }

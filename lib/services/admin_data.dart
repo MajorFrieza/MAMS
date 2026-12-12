@@ -6,6 +6,7 @@ import 'package:flutter/foundation.dart';
 import '../models/attendance_record.dart';
 import '../utils/formatters.dart';
 import 'attendance_month.dart';
+import 'language.dart';
 import 'month_data.dart';
 import 'session.dart';
 
@@ -164,7 +165,7 @@ class LeaveItem {
   /// "21 Dec – 23 Dec" or "1 Dec".
   String get dateRange {
     final s = start, e = end;
-    if (s == null || e == null) return 'Dates not set';
+    if (s == null || e == null) return tr('Dates not set');
     final thisYear = DateTime.now().year;
     String f(DateTime d) =>
         d.year == thisYear ? formatDayShortMonth(d) : '${formatDayShortMonth(d)} ${d.year}';
@@ -333,7 +334,7 @@ class AdminData extends ChangeNotifier {
   /// still pending and the balance covers it. Returns a message to show.
   Future<String> decide(LeaveItem item, String newStatus) async {
     final key = item.ref.path;
-    if (!_deciding.add(key)) return 'Already working on this request.';
+    if (!_deciding.add(key)) return tr('Already working on this request.');
     notifyListeners();
     try {
       final db = FirebaseFirestore.instance;
@@ -342,9 +343,9 @@ class AdminData extends ChangeNotifier {
         final leaveSnap = await txn.get(item.ref);
         final userSnap = await txn.get(userRef);
         final data = leaveSnap.data();
-        if (data == null) return 'This request no longer exists.';
+        if (data == null) return tr('This request no longer exists.');
         if ((data['status'] ?? 'Pending') != 'Pending') {
-          return 'This request was already ${data['status']}.';
+          return tr('This request was already {status}.', {'status': tr('${data['status']}').toLowerCase()});
         }
         final now = DateTime.now().toIso8601String();
         final update = <String, dynamic>{'status': newStatus, 'updatedAt': now, 'isRead': false};
@@ -355,21 +356,29 @@ class AdminData extends ChangeNotifier {
           );
           final current = (balances[item.balanceKey] as num?)?.toInt() ?? 0;
           if (days > current) {
-            return '${item.staffName} has only $current ${item.balanceKey} '
-                'day${current == 1 ? '' : 's'} left but asked for $days. '
-                'Raise their balance in the Staff tab, or reject.';
+            return tr(
+              '{name} has only {left} of {type} leave left but asked for {asked}. '
+              'Raise their balance in the Staff tab, or reject.',
+              {
+                'name': item.staffName,
+                'left': daysText(current),
+                'type': leaveTypeName(item.balanceKey).toLowerCase(),
+                'asked': daysText(days),
+              },
+            );
           }
           balances[item.balanceKey] = current - days;
           update['approvedDate'] = now;
           txn.update(userRef, {'leaveBalances': balances});
         }
         txn.update(item.ref, update);
-        return newStatus == 'Approved'
-            ? 'Approved ${item.staffName}\'s ${item.shortType.toLowerCase()} leave.'
-            : 'Rejected ${item.staffName}\'s ${item.shortType.toLowerCase()} leave.';
+        return tr(
+          newStatus == 'Approved' ? "Approved {name}'s {type} leave." : tr("Rejected {name}'s {type} leave."),
+          {'name': item.staffName, 'type': leaveTypeName(item.type).toLowerCase()},
+        );
       });
     } catch (e) {
-      return 'Could not update the request: $e';
+      return tr('Could not update the request: {error}', {'error': e});
     } finally {
       _deciding.remove(key);
       notifyListeners();
@@ -462,7 +471,7 @@ class AdminData extends ChangeNotifier {
       }
       return null;
     } catch (e) {
-      return 'Could not save attendance: $e';
+      return tr('Could not save attendance: {error}', {'error': e});
     }
   }
 
@@ -473,7 +482,7 @@ class AdminData extends ChangeNotifier {
       await existing?.reference.delete();
       return null;
     } catch (e) {
-      return 'Could not remove attendance: $e';
+      return tr('Could not remove attendance: {error}', {'error': e});
     }
   }
 

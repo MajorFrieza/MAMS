@@ -4,6 +4,7 @@ import 'package:flutter/material.dart';
 import 'package:lucide_icons_flutter/lucide_icons.dart';
 
 import '../../services/admin_data.dart';
+import '../../services/language.dart';
 import '../../services/session.dart';
 import '../../utils/formatters.dart';
 import '../../widgets/app_shell.dart';
@@ -71,21 +72,21 @@ class _AdminHomeScreenState extends State<AdminHomeScreen> {
         final pending = _data.pending.length;
         final staffCount = _data.staff.length;
         return AppShell(
-          portalLabel: 'Admin console',
-          userName: _name.isEmpty ? 'Admin' : _name,
-          userSubtitle: Session.isDemo ? 'Admin · Demo' : 'Admin',
+          portalLabel: tr('Admin console'),
+          userName: _name.isEmpty ? tr('Admin') : _name,
+          userSubtitle: Session.isDemo ? '${tr('Admin')} · Demo' : tr('Admin'),
           onSignOut: _signOut,
           hasUnreadNotifications: pending > 0,
           bellOpensTab: 1,
           destinations: [
             ShellDestination(
               icon: LucideIcons.layoutDashboard,
-              label: 'Overview',
-              title: 'Attendance overview',
-              shortTitle: 'Overview',
+              label: tr('Overview'),
+              title: tr('Attendance overview'),
+              shortTitle: tr('Overview'),
               subtitle: formatDayMonth(DateTime.now()),
               action: (
-                label: 'Monthly report',
+                label: tr('Monthly report'),
                 icon: LucideIcons.download,
                 onPressed: () => showReportDialog(context, _data),
               ),
@@ -93,23 +94,27 @@ class _AdminHomeScreenState extends State<AdminHomeScreen> {
             ),
             ShellDestination(
               icon: LucideIcons.clipboardCheck,
-              label: 'Approvals',
-              title: 'Leave approvals',
-              subtitle: pending == 0 ? 'Nothing waiting for review' : '$pending waiting for review',
+              label: tr('Approvals'),
+              title: tr('Leave approvals'),
+              subtitle: pending == 0
+                  ? tr('Nothing waiting for review')
+                  : tr('{n} waiting for review', {'n': pending}),
               child: _approvals,
             ),
             ShellDestination(
               icon: LucideIcons.users,
-              label: 'Staff',
-              title: 'Staff',
-              subtitle: '$staffCount active account${staffCount == 1 ? '' : 's'}',
+              label: tr('Staff'),
+              title: tr('Staff'),
+              subtitle: staffCount == 1
+                  ? tr('1 active account')
+                  : tr('{n} active accounts', {'n': staffCount}),
               child: _staff,
             ),
             ShellDestination(
               icon: LucideIcons.settings,
-              label: 'Settings',
-              title: 'Settings',
-              subtitle: 'Office, hours and public holidays',
+              label: tr('Settings'),
+              title: tr('Settings'),
+              subtitle: tr('Office, hours and public holidays'),
               child: _settings,
             ),
           ],

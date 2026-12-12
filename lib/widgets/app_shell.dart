@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 import 'package:lucide_icons_flutter/lucide_icons.dart';
 
 import '../services/appearance.dart';
+import '../services/language.dart';
 import 'ui/ui.dart';
 
 /// One tab in the app shell (sidebar item on desktop, bottom nav tab on mobile).
@@ -279,25 +280,33 @@ class _Header extends StatelessWidget {
           if (desktop)
             MamsIconButton(
               icon: MamsColors.dark ? LucideIcons.sun : LucideIcons.moon,
-              tooltip: MamsColors.dark ? 'Light mode' : 'Dark mode',
+              tooltip: MamsColors.dark ? tr('Light mode') : tr('Dark mode'),
               onPressed: Appearance.toggle,
             ),
+          if (desktop) ...[
+            const SizedBox(width: MamsSpace.sm),
+            MamsIconButton(
+              icon: LucideIcons.languages,
+              tooltip: Language.other.label,
+              onPressed: Language.toggle,
+            ),
+          ],
           if (onNotifications != null) ...[
             if (desktop) const SizedBox(width: MamsSpace.sm),
             MamsIconButton(
               icon: LucideIcons.bell,
-              tooltip: 'Notifications',
+              tooltip: tr('Notifications'),
               onPressed: onNotifications,
               showDot: hasUnread,
             ),
           ],
           if (!desktop) ...[
             if (onNotifications != null) const SizedBox(width: MamsSpace.sm),
-            // Phones have little room: dark mode and sign out share one menu.
+            // Phones have little room: dark mode, language and sign out share one menu.
             Builder(
               builder: (context) => MamsIconButton(
                 icon: LucideIcons.ellipsisVertical,
-                tooltip: 'More',
+                tooltip: tr('More'),
                 onPressed: () => _showMore(context),
               ),
             ),
@@ -325,16 +334,21 @@ class _Header extends StatelessWidget {
           value: 'theme',
           child: _MenuRow(
             icon: dark ? LucideIcons.sun : LucideIcons.moon,
-            label: dark ? 'Light mode' : 'Dark mode',
+            label: dark ? tr('Light mode') : tr('Dark mode'),
           ),
         ),
-        const PopupMenuItem(
+        PopupMenuItem(
+          value: 'language',
+          child: _MenuRow(icon: LucideIcons.languages, label: Language.other.label),
+        ),
+        PopupMenuItem(
           value: 'signOut',
-          child: _MenuRow(icon: LucideIcons.logOut, label: 'Sign out'),
+          child: _MenuRow(icon: LucideIcons.logOut, label: tr('Sign out')),
         ),
       ],
     );
     if (choice == 'theme') await Appearance.toggle();
+    if (choice == 'language') await Language.toggle();
     if (choice == 'signOut') onSignOut();
   }
 }
@@ -455,7 +469,7 @@ class _Sidebar extends StatelessWidget {
                   ),
                 ),
                 IconButton(
-                  tooltip: 'Sign out',
+                  tooltip: tr('Sign out'),
                   onPressed: onSignOut,
                   icon: const Icon(LucideIcons.logOut, size: 18),
                   color: MamsColors.sidebarText,

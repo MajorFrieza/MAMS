@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 import 'package:lucide_icons_flutter/lucide_icons.dart';
 
 import '../../services/admin_data.dart';
+import '../../services/language.dart';
 import '../../services/working_hours.dart';
 import '../../utils/formatters.dart';
 import '../../widgets/attendance_row.dart' show EmptyState, DividedColumn;
@@ -60,14 +61,16 @@ class OverviewTab extends StatelessWidget {
     final pct = staffCount == 0 ? 0 : (present * 100 / staffCount).round();
     final hours = WorkingHours.getHoursForDay(DateTime.now().weekday);
     final lateHint = hours == null
-        ? 'closed today'
-        : 'after ${WorkingHours.getFormattedHours(DateTime.now().weekday).split(' – ').first}';
+        ? tr('closed today')
+        : tr('after {time}', {
+            'time': WorkingHours.getFormattedHours(DateTime.now().weekday).split(' – ').first,
+          });
 
     final tiles = [
-      StatTile(label: 'Staff', value: '$staffCount', hint: 'active accounts', icon: LucideIcons.users),
-      StatTile(label: 'Present', value: '$present', hint: '$pct% of team', icon: LucideIcons.userCheck),
-      StatTile(label: 'Late', value: '$late', hint: lateHint, icon: LucideIcons.timerReset),
-      StatTile(label: 'On leave', value: '$onLeave', hint: 'approved today', icon: LucideIcons.calendarOff),
+      StatTile(label: tr('Staff'), value: '$staffCount', hint: tr('active accounts'), icon: LucideIcons.users),
+      StatTile(label: tr('Present'), value: '$present', hint: tr('{pct}% of team', {'pct': pct}), icon: LucideIcons.userCheck),
+      StatTile(label: tr('Late'), value: '$late', hint: lateHint, icon: LucideIcons.timerReset),
+      StatTile(label: tr('On leave'), value: '$onLeave', hint: tr('approved today'), icon: LucideIcons.calendarOff),
     ];
     return LayoutBuilder(
       builder: (context, constraints) {
@@ -117,7 +120,7 @@ class _WeekPanel extends StatelessWidget {
     final today = DateTime.now();
 
     return MamsPanel(
-      title: 'This week',
+      title: tr('This week'),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
@@ -125,7 +128,7 @@ class _WeekPanel extends StatelessWidget {
             Padding(
               padding: const EdgeInsets.only(bottom: MamsSpace.md),
               child: Text(
-                'Attendance could not load: ${data.weekError}',
+                tr('Attendance could not load: {error}', {'error': data.weekError!}),
                 style: MamsText.body(size: 12, weight: FontWeight.w400, color: MamsColors.danger),
               ),
             ),
@@ -141,7 +144,7 @@ class _WeekPanel extends StatelessWidget {
                       onTime: counts[days[i]]!.onTime,
                       late: counts[days[i]]!.late,
                       max: max,
-                      label: weekdayName(days[i].weekday).substring(0, 3),
+                      label: shortWeekday(days[i].weekday),
                       isToday: _same(days[i], today),
                     ),
                   ),
@@ -152,9 +155,9 @@ class _WeekPanel extends StatelessWidget {
           const SizedBox(height: MamsSpace.lg),
           Row(
             children: [
-              _legend(null, 'On time'),
+              _legend(null, tr('On time')),
               const SizedBox(width: MamsSpace.lg),
-              _legend(MamsColors.warning, 'Late'),
+              _legend(MamsColors.warning, tr('Late')),
             ],
           ),
         ],
@@ -204,7 +207,7 @@ class _Bar extends StatelessWidget {
     final total = onTime + late;
     final height = max == 0 || total == 0 ? 4.0 : (total / max) * 160;
     return Tooltip(
-      message: '$onTime on time · $late late',
+      message: tr('{onTime} on time · {late} late', {'onTime': onTime, 'late': late}),
       child: Column(
         mainAxisAlignment: MainAxisAlignment.end,
         children: [
@@ -259,8 +262,8 @@ class _TodayPanel extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     if (!data.staffLoaded) {
-      return const MamsPanel(
-        title: "Today's check-ins",
+      return MamsPanel(
+        title: tr("Today's check-ins"),
         child: Padding(
           padding: EdgeInsets.all(MamsSpace.lg),
           child: Center(child: CircularProgressIndicator()),
@@ -269,11 +272,11 @@ class _TodayPanel extends StatelessWidget {
     }
     if (data.staff.isEmpty) {
       return MamsPanel(
-        title: "Today's check-ins",
+        title: tr("Today's check-ins"),
         child: EmptyState(
           icon: LucideIcons.users,
-          title: data.staffError == null ? 'No staff yet' : 'Staff could not load',
-          message: data.staffError ?? 'Add staff accounts in the Staff tab.',
+          title: data.staffError == null ? tr('No staff yet') : tr('Staff could not load'),
+          message: data.staffError ?? tr('Add staff accounts in the Staff tab.'),
         ),
       );
     }
@@ -304,9 +307,9 @@ class _TodayPanel extends StatelessWidget {
     });
 
     return MamsPanel(
-      title: "Today's check-ins",
+      title: tr("Today's check-ins"),
       trailing: Text(
-        '${todayMap.length} of ${data.staff.length} in',
+        tr('{n} of {total} in', {'n': todayMap.length, 'total': data.staff.length}),
         style: MamsText.body(size: 12, weight: FontWeight.w400, color: MamsColors.mutedText),
       ),
       child: DividedColumn(
@@ -335,11 +338,11 @@ class _TodayPanel extends StatelessWidget {
                               text:
                                   '${r.staff.department.isNotEmpty ? r.staff.department : 'ID ${r.staff.staffId}'}'
                                   ' · ${r.entry == null ? '—' : trimClock(r.entry!.checkIn)}'
-                                  '${r.entry?.manual == true ? ' · by admin' : ''}',
+                                  '${r.entry?.manual == true ? ' · ${tr('by admin')}' : ''}',
                               children: [
                                 if (r.entry?.faceSkipped == true && r.entry?.manual != true)
                                   TextSpan(
-                                    text: ' · face not checked',
+                                    text: ' · ${tr('face not checked')}',
                                     style: TextStyle(
                                       color: MamsColors.warning,
                                       fontWeight: FontWeight.w600,

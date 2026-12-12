@@ -1,4 +1,5 @@
 import '../utils/formatters.dart';
+import 'language.dart';
 import 'working_hours.dart';
 
 /// What a day in a staff member's month was.
@@ -76,12 +77,12 @@ class DayMark {
 
   /// "On time", "Late", "Annual leave", "Absent", "Closed" or "".
   String get label => switch (kind) {
-    DayKind.onTime => 'On time',
-    DayKind.late => 'Late',
-    DayKind.leave => '${leaveType ?? 'On'} leave',
-    DayKind.absent => 'Absent',
-    DayKind.closed => 'Closed',
-    DayKind.holiday => holidayName ?? 'Public holiday',
+    DayKind.onTime => tr('On time'),
+    DayKind.late => tr('Late'),
+    DayKind.leave => leaveType == null ? tr('On leave') : leaveName(leaveType!),
+    DayKind.absent => tr('Absent'),
+    DayKind.closed => tr('Closed'),
+    DayKind.holiday => holidayName ?? tr('Public holiday'),
     DayKind.none => '',
   };
 }

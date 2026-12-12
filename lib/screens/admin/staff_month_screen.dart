@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 import 'package:lucide_icons_flutter/lucide_icons.dart';
 
 import '../../services/admin_data.dart';
+import '../../services/language.dart';
 import '../../services/month_data.dart';
 import '../../widgets/month_calendar.dart';
 import '../../widgets/ui/ui.dart';
@@ -45,7 +46,7 @@ class StaffMonthScreen extends StatelessWidget {
               child: MonthAttendanceView(
                 load: (month) => loadStaffMonth(staff.uid, month),
                 dayAction: (
-                  label: 'Edit this day',
+                  label: tr('Edit this day'),
                   icon: LucideIcons.pencil,
                   onPressed: (day) async {
                     final message = await showMarkAttendanceDialog(

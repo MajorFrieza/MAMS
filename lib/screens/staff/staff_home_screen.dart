@@ -5,6 +5,7 @@ import 'package:firebase_auth/firebase_auth.dart';
 import 'package:flutter/material.dart';
 import 'package:lucide_icons_flutter/lucide_icons.dart';
 
+import '../../services/language.dart';
 import '../../services/leave_notifications.dart';
 import '../../services/session.dart';
 import '../../utils/formatters.dart';
@@ -84,31 +85,31 @@ class _StaffHomeScreenState extends State<StaffHomeScreen> {
   Widget build(BuildContext context) {
     final firstName = _name.split(RegExp(r'\s+')).first;
     return AppShell(
-      portalLabel: 'Staff portal',
-      userName: _name.isEmpty ? 'Staff' : _name,
-      userSubtitle: Session.isDemo ? 'Staff · Demo' : 'Staff',
+      portalLabel: tr('Staff portal'),
+      userName: _name.isEmpty ? tr('Staff') : _name,
+      userSubtitle: Session.isDemo ? '${tr('Staff')} · Demo' : tr('Staff'),
       onSignOut: _signOut,
       onNotifications: _openNotifications,
       hasUnreadNotifications: _hasUnread,
       destinations: [
         ShellDestination(
           icon: LucideIcons.fingerprint,
-          label: 'Clock in',
-          title: firstName.isEmpty ? 'Clock in' : 'Hi, $firstName',
+          label: tr('Clock in'),
+          title: firstName.isEmpty ? tr('Clock in') : tr('Hi, {name}', {'name': firstName}),
           subtitle: formatDayMonth(malaysiaNow()),
           child: _clock,
         ),
         ShellDestination(
           icon: LucideIcons.calendarDays,
-          label: 'Leave',
-          title: 'Leave',
-          subtitle: 'Balances, requests and new applications',
+          label: tr('Leave'),
+          title: tr('Leave'),
+          subtitle: tr('Balances, requests and new applications'),
           child: _leave,
         ),
         ShellDestination(
           icon: LucideIcons.userRound,
-          label: 'Profile',
-          title: 'Profile',
+          label: tr('Profile'),
+          title: tr('Profile'),
           child: _profile,
         ),
       ],

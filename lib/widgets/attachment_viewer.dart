@@ -4,6 +4,7 @@ import 'package:lucide_icons_flutter/lucide_icons.dart';
 import 'package:printing/printing.dart';
 import 'package:url_launcher/url_launcher.dart';
 
+import '../services/language.dart';
 import '../services/leave_attachments.dart';
 import 'attendance_row.dart' show EmptyState;
 import 'ui/ui.dart';
@@ -25,7 +26,7 @@ Future<void> openLeaveAttachment(
         builder: (_) => AttachmentViewerPage(
           leaveRef: leaveRef,
           attachmentId: attachmentId,
-          title: name ?? 'Attachment',
+          title: name ?? tr('Attachment'),
         ),
       ),
     );
@@ -35,7 +36,7 @@ Future<void> openLeaveAttachment(
     final messenger = ScaffoldMessenger.of(context);
     final ok = await launchUrl(Uri.parse(legacyUrl), mode: LaunchMode.externalApplication)
         .catchError((_) => false);
-    if (!ok) messenger.showSnackBar(const SnackBar(content: Text('Could not open attachment')));
+    if (!ok) messenger.showSnackBar(SnackBar(content: Text(tr('Could not open attachment'))));
   }
 }
 
@@ -71,7 +72,7 @@ class _AttachmentViewerPageState extends State<AttachmentViewerPage> {
             return Center(
               child: EmptyState(
                 icon: LucideIcons.fileX,
-                title: 'Could not open this attachment',
+                title: tr('Could not open this attachment'),
                 message: snap.error.toString(),
               ),
             );
@@ -96,7 +97,7 @@ class _AttachmentViewerPageState extends State<AttachmentViewerPage> {
               loadingWidget: const CircularProgressIndicator(),
               onError: (context, error) => EmptyState(
                 icon: LucideIcons.fileX,
-                title: 'This PDF could not be displayed',
+                title: tr('This PDF could not be displayed'),
                 message: '$error',
               ),
             );
@@ -111,9 +112,9 @@ class _AttachmentViewerPageState extends State<AttachmentViewerPage> {
                 child: Image.memory(
                   file.bytes,
                   fit: BoxFit.contain,
-                  errorBuilder: (_, _, _) => const EmptyState(
+                  errorBuilder: (_, _, _) => EmptyState(
                     icon: LucideIcons.imageOff,
-                    title: 'This image could not be displayed',
+                    title: tr('This image could not be displayed'),
                   ),
                 ),
               ),

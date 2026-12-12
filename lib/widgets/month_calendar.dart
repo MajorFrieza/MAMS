@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 import 'package:lucide_icons_flutter/lucide_icons.dart';
 
 import '../services/attendance_month.dart';
+import '../services/language.dart';
 import '../utils/formatters.dart';
 import 'ui/ui.dart';
 
@@ -102,11 +103,11 @@ class _MonthAttendanceViewState extends State<MonthAttendanceView> {
                   children: [
                     Expanded(
                       child: Text(
-                        'This month could not load. Check your internet connection.',
+                        tr('This month could not load. Check your internet connection.'),
                         style: MamsText.body(size: 13, weight: FontWeight.w400, color: MamsColors.danger),
                       ),
                     ),
-                    TextButton(onPressed: _reload, child: const Text('Try again')),
+                    TextButton(onPressed: _reload, child: Text(tr('Try again'))),
                   ],
                 ),
               ],
@@ -172,7 +173,7 @@ class _MonthHeader extends StatelessWidget {
   Widget build(BuildContext context) {
     return Row(
       children: [
-        MamsIconButton(icon: LucideIcons.chevronLeft, tooltip: 'Previous month', onPressed: onPrevious),
+        MamsIconButton(icon: LucideIcons.chevronLeft, tooltip: tr('Previous month'), onPressed: onPrevious),
         Expanded(
           child: Text(
             formatMonthYear(month),
@@ -182,7 +183,7 @@ class _MonthHeader extends StatelessWidget {
         ),
         Opacity(
           opacity: onNext == null ? 0.35 : 1,
-          child: MamsIconButton(icon: LucideIcons.chevronRight, tooltip: 'Next month', onPressed: onNext),
+          child: MamsIconButton(icon: LucideIcons.chevronRight, tooltip: tr('Next month'), onPressed: onNext),
         ),
       ],
     );
@@ -221,9 +222,9 @@ class MonthCalendar extends StatelessWidget {
       children: [
         Row(
           children: [
-            for (final d in const ['Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat', 'Sun'])
+            for (var d = 1; d <= 7; d++)
               Expanded(
-                child: Center(child: Text(d, style: muted)),
+                child: Center(child: Text(shortWeekday(d), style: muted)),
               ),
           ],
         ),
@@ -321,13 +322,13 @@ class _DayCell extends StatelessWidget {
 }
 
 String _kindName(DayKind k) => switch (k) {
-  DayKind.onTime => 'on time',
-  DayKind.late => 'late',
-  DayKind.leave => 'on leave',
-  DayKind.absent => 'absent',
-  DayKind.closed => 'office closed',
-  DayKind.holiday => 'public holiday',
-  DayKind.none => 'no record',
+  DayKind.onTime => tr('on time'),
+  DayKind.late => tr('late'),
+  DayKind.leave => tr('on leave'),
+  DayKind.absent => tr('absent'),
+  DayKind.closed => tr('office closed'),
+  DayKind.holiday => tr('public holiday'),
+  DayKind.none => tr('no record'),
 };
 
 class _Legend extends StatelessWidget {
@@ -355,11 +356,11 @@ class _Legend extends StatelessWidget {
       runSpacing: MamsSpace.sm,
       alignment: WrapAlignment.center,
       children: [
-        item(DayKind.onTime, 'On time'),
-        item(DayKind.late, 'Late'),
-        item(DayKind.leave, 'Leave'),
-        item(DayKind.absent, 'Absent'),
-        item(DayKind.holiday, 'Holiday'),
+        item(DayKind.onTime, tr('On time')),
+        item(DayKind.late, tr('Late')),
+        item(DayKind.leave, tr('Leave')),
+        item(DayKind.absent, tr('Absent')),
+        item(DayKind.holiday, tr('Holiday')),
       ],
     );
   }
@@ -403,19 +404,19 @@ class _SummaryPanel extends StatelessWidget {
     );
     String n(int Function(MonthSummary) f) => s == null ? '–' : '${f(s)}';
     return MamsPanel(
-      title: 'This month',
+      title: tr('This month'),
       trailing: s == null
           ? null
           : Text(
-              '${formatHours(s.worked)} worked',
+              tr('{hours} worked', {'hours': formatHours(s.worked)}),
               style: MamsText.body(size: 12, weight: FontWeight.w400, color: MamsColors.mutedText),
             ),
       child: Row(
         children: [
-          figure('On time', n((s) => s.onTime), MamsColors.success),
-          figure('Late', n((s) => s.late), MamsColors.warning),
-          figure('Leave', n((s) => s.leave), _leave),
-          figure('Absent', n((s) => s.absent), MamsColors.danger),
+          figure(tr('On time'), n((s) => s.onTime), MamsColors.success),
+          figure(tr('Late'), n((s) => s.late), MamsColors.warning),
+          figure(tr('Leave'), n((s) => s.leave), _leave),
+          figure(tr('Absent'), n((s) => s.absent), MamsColors.danger),
         ],
       ),
     );
@@ -455,22 +456,22 @@ class _DayPanel extends StatelessWidget {
       ];
     } else if (r != null) {
       body = [
-        line('Checked in', trimClock(r.checkIn)),
-        line('Checked out', r.checkOut == null ? 'Not yet' : trimClock(r.checkOut)),
-        if (m!.worked != null) line('Worked', formatHours(m.worked!)),
-        if (r.manual) line('Entered by', 'Admin'),
-        if (r.faceSkipped && !r.manual) line('Face scan', 'Not checked'),
+        line(tr('Checked in'), trimClock(r.checkIn)),
+        line(tr('Checked out'), r.checkOut == null ? tr('Not yet') : trimClock(r.checkOut)),
+        if (m!.worked != null) line(tr('Worked'), formatHours(m.worked!)),
+        if (r.manual) line(tr('Entered by'), tr('Admin')),
+        if (r.faceSkipped && !r.manual) line(tr('Face scan'), tr('Not checked')),
       ];
     } else {
       final today = dateOnly(DateTime.now());
       final text = switch (m?.kind) {
-        DayKind.leave => 'On ${m!.leaveType!.toLowerCase()} leave.',
-        DayKind.absent => 'No check-in this day.',
-        DayKind.closed => 'The office is closed on ${weekdayName(day.weekday)}s.',
-        DayKind.holiday => 'Public holiday: ${m!.holidayName}. The office is closed.',
-        _ when day == today => 'No check-in yet today.',
-        _ when day.isAfter(today) => 'This day is still to come.',
-        _ => 'Nothing recorded.',
+        DayKind.leave => tr('On {type} leave.', {'type': leaveTypeName(m!.leaveType!).toLowerCase()}),
+        DayKind.absent => tr('No check-in this day.'),
+        DayKind.closed => tr('The office is closed on {day}s.', {'day': weekdayName(day.weekday)}),
+        DayKind.holiday => tr('Public holiday: {name}. The office is closed.', {'name': m!.holidayName!}),
+        _ when day == today => tr('No check-in yet today.'),
+        _ when day.isAfter(today) => tr('This day is still to come.'),
+        _ => tr('Nothing recorded.'),
       };
       body = [Text(text, style: muted)];
     }
@@ -479,8 +480,11 @@ class _DayPanel extends StatelessWidget {
       title: formatDayMonth(day),
       trailing: switch (m?.kind) {
         null || DayKind.closed || DayKind.none => null,
-        DayKind.holiday => const StatusPill(MamsStatus.pending, label: 'Holiday'),
-        _ => StatusPill.fromText(m!.label),
+        DayKind.holiday => StatusPill(MamsStatus.pending, label: tr('Holiday')),
+        DayKind.onTime => StatusPill(MamsStatus.present, label: m!.label),
+        DayKind.late => StatusPill(MamsStatus.late, label: m!.label),
+        DayKind.leave => StatusPill(MamsStatus.leave, label: m!.label),
+        DayKind.absent => StatusPill(MamsStatus.absent, label: m!.label),
       },
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,

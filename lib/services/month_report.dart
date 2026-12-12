@@ -7,6 +7,7 @@ import 'package:pdf/widgets.dart' as pw;
 import '../config/app_config.dart';
 import '../utils/formatters.dart';
 import 'attendance_month.dart';
+import 'language.dart';
 
 /// A staff member in the report.
 class ReportStaff {
@@ -45,7 +46,10 @@ class MonthReport {
   static String _note(DayMark d) {
     final r = d.record;
     if (r == null) return '';
-    return [if (r.manual) 'Entered by admin', if (r.faceSkipped && !r.manual) 'Face not checked'].join('; ');
+    return [
+      if (r.manual) tr('Entered by admin'),
+      if (r.faceSkipped && !r.manual) tr('Face not checked'),
+    ].join('; ');
   }
 
   static String _clock(String? text) => text == null ? '' : trimClock(text);
@@ -55,17 +59,17 @@ class MonthReport {
 
   // --- Spreadsheet --------------------------------------------------------
 
-  static const csvHeader = [
-    'Date',
-    'Day',
-    'Staff',
-    'Staff ID',
-    'Department',
-    'Status',
-    'Check in',
-    'Check out',
-    'Hours',
-    'Note',
+  static List<String> get csvHeader => [
+    tr('Date'),
+    tr('Day'),
+    tr('Staff'),
+    tr('Staff ID'),
+    tr('Department'),
+    tr('Status'),
+    tr('Check in'),
+    tr('Check out'),
+    tr('Hours'),
+    tr('Note'),
   ];
 
   /// One row per staff member per day, sorted by date then name. Opens in
@@ -118,7 +122,10 @@ class MonthReport {
 
   /// A summary per staff member, then every listed day.
   Future<Uint8List> toPdf() async {
-    final doc = pw.Document(title: 'Attendance ${formatMonthYear(month)}', author: AppConfig.appName);
+    final doc = pw.Document(
+      title: tr('Attendance {month}', {'month': formatMonthYear(month)}),
+      author: AppConfig.appName,
+    );
     final sorted = [...rows]
       ..sort((a, b) => a.staff.name.toLowerCase().compareTo(b.staff.name.toLowerCase()));
     final totals = [for (final r in sorted) r.days.summary];
@@ -196,7 +203,7 @@ class MonthReport {
     final dailyRows = [
       for (final e in daily)
         [
-          '${weekdayName(e.day.day.weekday).substring(0, 3)} ${e.day.day.day}',
+          '${shortWeekday(e.day.day.weekday)} ${e.day.day.day}',
           e.staff.name,
           e.day.label,
           _clock(e.day.record?.checkIn),
@@ -220,7 +227,7 @@ class MonthReport {
             mainAxisAlignment: pw.MainAxisAlignment.spaceBetween,
             children: [
               pw.Text(
-                '${AppConfig.appName}  Attendance report',
+                '${AppConfig.appName}  ${tr('Attendance report')}',
                 style: pw.TextStyle(fontSize: 10, fontWeight: pw.FontWeight.bold, color: _ink),
               ),
               pw.Text(formatMonthYear(month), style: const pw.TextStyle(fontSize: 10, color: _muted)),
@@ -232,64 +239,72 @@ class MonthReport {
           children: [
             pw.Text(AppConfig.appFullName, style: const pw.TextStyle(fontSize: 7, color: _muted)),
             pw.Text(
-              'Page ${context.pageNumber} of ${context.pagesCount}',
+              tr('Page {n} of {total}', {'n': context.pageNumber, 'total': context.pagesCount}),
               style: const pw.TextStyle(fontSize: 7, color: _muted),
             ),
           ],
         ),
         build: (context) => [
           pw.Text(
-            'Attendance for ${formatMonthYear(month)}',
+            tr('Attendance for {month}', {'month': formatMonthYear(month)}),
             style: pw.TextStyle(fontSize: 20, fontWeight: pw.FontWeight.bold, color: _ink),
           ),
           pw.SizedBox(height: 4),
           pw.Text(
-            '${sorted.length} staff. Generated ${formatDate(generated)}, ${trimClock(formatClockTime(generated.hour, generated.minute))}'
-            '${isThisMonth ? '. Absences are counted up to yesterday.' : '.'}',
+            [
+              tr('{n} staff. Generated {date}, {time}.', {
+                'n': sorted.length,
+                'date': formatDate(generated),
+                'time': trimClock(formatClockTime(generated.hour, generated.minute)),
+              }),
+              if (isThisMonth) tr('Absences are counted up to yesterday.'),
+            ].join(' '),
             style: const pw.TextStyle(fontSize: 9, color: _muted),
           ),
           pw.SizedBox(height: 12),
           pw.Row(
             children: [
-              figure('Days on time', '${sum((s) => s.onTime)}'),
-              figure('Days late', '${sum((s) => s.late)}'),
-              figure('Days on leave', '${sum((s) => s.leave)}'),
-              figure('Days absent', '${sum((s) => s.absent)}'),
-              figure('Face not checked', '${sum((s) => s.faceNotChecked)}'),
+              figure(tr('Days on time'), '${sum((s) => s.onTime)}'),
+              figure(tr('Days late'), '${sum((s) => s.late)}'),
+              figure(tr('Days on leave'), '${sum((s) => s.leave)}'),
+              figure(tr('Days absent'), '${sum((s) => s.absent)}'),
+              figure(tr('Face not checked'), '${sum((s) => s.faceNotChecked)}'),
             ],
           ),
-          heading('By staff member'),
+          heading(tr('By staff member')),
           if (summaryRows.isEmpty)
-            pw.Text('No staff.', style: const pw.TextStyle(fontSize: 9, color: _muted))
+            pw.Text(tr('No staff.'), style: const pw.TextStyle(fontSize: 9, color: _muted))
           else
             table(
-              const [
-                'Staff',
+              [
+                tr('Staff'),
                 'ID',
-                'Department',
-                'On time',
-                'Late',
-                'Leave',
-                'Absent',
-                'Attended',
-                'Hours',
-                'No face',
+                tr('Department'),
+                tr('On time'),
+                tr('Late'),
+                tr('Leave'),
+                tr('Absent'),
+                tr('Attended'),
+                tr('Hours'),
+                tr('No face'),
               ],
               summaryRows,
               right,
             ),
           pw.SizedBox(height: 4),
           pw.Text(
-            'Attended: days present out of working days, leave not counted. '
-            'No face: check-ins made without a face scan.',
+            tr(
+              'Attended: days present out of working days, leave not counted. '
+              'No face: check-ins made without a face scan.',
+            ),
             style: const pw.TextStyle(fontSize: 7, color: _muted),
           ),
-          heading('Day by day'),
+          heading(tr('Day by day')),
           if (dailyRows.isEmpty)
-            pw.Text('Nothing recorded this month.', style: const pw.TextStyle(fontSize: 9, color: _muted))
+            pw.Text(tr('Nothing recorded this month.'), style: const pw.TextStyle(fontSize: 9, color: _muted))
           else
             table(
-              const ['Day', 'Staff', 'Status', 'In', 'Out', 'Hours', 'Note'],
+              [tr('Day'), tr('Staff'), tr('Status'), tr('In'), tr('Out'), tr('Hours'), tr('Note')],
               dailyRows,
               {3: pw.Alignment.centerRight, 4: pw.Alignment.centerRight, 5: pw.Alignment.centerRight},
             ),

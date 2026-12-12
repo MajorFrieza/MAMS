@@ -9,6 +9,7 @@ import 'package:permission_handler/permission_handler.dart';
 import '../../services/face_recognition_service.dart';
 import '../../models/attendance_record.dart';
 import '../../services/attendance_database.dart';
+import '../../services/language.dart';
 import '../../services/location_service.dart';
 import '../../services/session.dart';
 import '../../services/working_hours.dart';
@@ -99,7 +100,9 @@ class _FaceRecognitionScreenState extends State<FaceRecognitionScreen> {
           : await Permission.camera.request();
       if (!status.isGranted) {
         _fail(
-          'MAMS needs your camera to check you in. Allow camera access in Settings, then try again.',
+          tr(
+            'MAMS needs your camera to check you in. Allow camera access in Settings, then try again.',
+          ),
           permission: true,
         );
         return;
@@ -123,8 +126,12 @@ class _FaceRecognitionScreenState extends State<FaceRecognitionScreen> {
     } catch (e) {
       _fail(
         kIsWeb
-            ? 'Could not open the camera. Allow camera access for this site in your browser, then try again.'
-            : 'Could not open the camera. Close other apps using it, then try again.',
+            ? tr(
+                'Could not open the camera. Allow camera access for this site in your browser, then try again.',
+              )
+            : tr(
+                'Could not open the camera. Close other apps using it, then try again.',
+              ),
       );
       return;
     }
@@ -133,7 +140,9 @@ class _FaceRecognitionScreenState extends State<FaceRecognitionScreen> {
       await detectorReady;
     } catch (_) {
       _fail(
-        'Could not load the face scan. Check your internet connection, then try again.',
+        tr(
+          'Could not load the face scan. Check your internet connection, then try again.',
+        ),
       );
       return;
     }
@@ -194,7 +203,7 @@ class _FaceRecognitionScreenState extends State<FaceRecognitionScreen> {
       } catch (e) {
         _isCapturing = false;
         if (++_scanErrors >= _maxScanErrors) {
-          _fail('The face scan isn\'t working on this phone right now.');
+          _fail(tr('The face scan isn\'t working on this phone right now.'));
           return;
         }
       }
@@ -295,13 +304,21 @@ class _FaceRecognitionScreenState extends State<FaceRecognitionScreen> {
           e is StateError;
       if (refused) {
         _fail(
-          'This ${_isCheckIn ? 'check-in' : 'check-out'} could not be saved. '
-          "Make sure your phone's date and time are set automatically, then "
-          'try again. If it keeps happening, ask your admin to record it.',
+          _isCheckIn
+              ? tr(
+                  'This check-in could not be saved. '
+                  "Make sure your phone's date and time are set automatically, then "
+                  'try again. If it keeps happening, ask your admin to record it.',
+                )
+              : tr(
+                  'This check-out could not be saved. '
+                  "Make sure your phone's date and time are set automatically, then "
+                  'try again. If it keeps happening, ask your admin to record it.',
+                ),
         );
       } else if (skipped) {
         _fail(
-          'Could not save. Check your internet connection, then try again.',
+          tr('Could not save. Check your internet connection, then try again.'),
         );
       } else {
         _monitorFaceDetection(); // try again with the next face found
@@ -375,7 +392,7 @@ class _FaceRecognitionScreenState extends State<FaceRecognitionScreen> {
     return Align(
       alignment: Alignment.centerRight,
       child: IconButton(
-        tooltip: 'Cancel scan',
+        tooltip: tr('Cancel scan'),
         onPressed: _isProcessing ? null : () => Navigator.pop(context),
         icon: const Icon(LucideIcons.x, size: 16),
         color: MamsColors.sidebarText,
@@ -392,7 +409,6 @@ class _FaceRecognitionScreenState extends State<FaceRecognitionScreen> {
   /// Shown when the scan can't run: one obvious "Try again", and after a
   /// failed retry, a way to check in anyway.
   Widget _problemView() {
-    final action = _isCheckIn ? 'Check in' : 'Check out';
     final muted = MamsColors.sidebarText.withValues(alpha: 0.7);
     return Column(
       mainAxisSize: MainAxisSize.min,
@@ -415,7 +431,7 @@ class _FaceRecognitionScreenState extends State<FaceRecognitionScreen> {
         ),
         const SizedBox(height: MamsSpace.xxl),
         GoldButton(
-          label: 'Try again',
+          label: tr('Try again'),
           icon: LucideIcons.rotateCw,
           expand: true,
           onPressed: _retryCamera,
@@ -426,7 +442,7 @@ class _FaceRecognitionScreenState extends State<FaceRecognitionScreen> {
             style: TextButton.styleFrom(
               foregroundColor: MamsColors.sidebarGold,
             ),
-            child: const Text('Open settings'),
+            child: Text(tr('Open settings')),
           ),
         if (_failures >= 2) ...[
           const SizedBox(height: MamsSpace.md),
@@ -439,12 +455,20 @@ class _FaceRecognitionScreenState extends State<FaceRecognitionScreen> {
                 side: const BorderSide(color: MamsColors.sidebarBorder),
                 padding: const EdgeInsets.symmetric(vertical: 14),
               ),
-              child: Text('$action without face scan'),
+              child: Text(
+                _isCheckIn
+                    ? tr('Check in without face scan')
+                    : tr('Check out without face scan'),
+              ),
             ),
           ),
           const SizedBox(height: MamsSpace.sm),
           Text(
-            'Your admin will see that this ${_isCheckIn ? 'check-in' : 'check-out'} had no face scan.',
+            _isCheckIn
+                ? tr('Your admin will see that this check-in had no face scan.')
+                : tr(
+                    'Your admin will see that this check-out had no face scan.',
+                  ),
             textAlign: TextAlign.center,
             style: MamsText.body(
               size: 12,
@@ -461,26 +485,33 @@ class _FaceRecognitionScreenState extends State<FaceRecognitionScreen> {
     final String title;
     final String subtitle;
     if (_isSuccess) {
-      title = _isCheckIn ? 'Checked in' : 'Checked out';
-      subtitle = _isCheckIn ? 'Have a good day at work.' : 'See you tomorrow!';
+      title = _isCheckIn ? tr('Checked in') : tr('Checked out');
+      subtitle = _isCheckIn
+          ? tr('Have a good day at work.')
+          : tr('See you tomorrow!');
     } else if (_isProcessing) {
-      title = _skipping ? 'Saving…' : 'Face found';
-      subtitle = 'Saving your ${_isCheckIn ? 'check-in' : 'check-out'}…';
+      title = _skipping ? tr('Saving…') : tr('Face found');
+      subtitle = _isCheckIn
+          ? tr('Saving your check-in…')
+          : tr('Saving your check-out…');
     } else if (_saveFailed) {
-      title = 'Could not save';
-      subtitle =
-          'Hold still, we\'ll try again. Check your internet connection.';
+      title = tr('Could not save');
+      subtitle = tr(
+        'Hold still, we\'ll try again. Check your internet connection.',
+      );
     } else if (!_detectorReady) {
-      title = 'Getting ready…';
-      subtitle =
-          'Loading the face scan. The first time can take a few seconds.';
+      title = tr('Getting ready…');
+      subtitle = tr(
+        'Loading the face scan. The first time can take a few seconds.',
+      );
     } else if (_showTip) {
-      title = 'Looking for your face…';
-      subtitle =
-          'Face a light, hold the phone at eye level and fill the frame with your face.';
+      title = tr('Looking for your face…');
+      subtitle = tr(
+        'Face a light, hold the phone at eye level and fill the frame with your face.',
+      );
     } else {
-      title = _faceDetected ? 'Face found' : 'Looking for your face…';
-      subtitle = 'Hold still and look at the camera.';
+      title = _faceDetected ? tr('Face found') : tr('Looking for your face…');
+      subtitle = tr('Hold still and look at the camera.');
     }
     return Column(
       mainAxisSize: MainAxisSize.min,

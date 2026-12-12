@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 
 import '../models/attendance_record.dart';
+import '../services/language.dart';
 import '../utils/formatters.dart';
 import 'ui/ui.dart';
 
@@ -30,11 +31,11 @@ class AttendanceRow extends StatelessWidget {
               if (wide) ...[
                 Expanded(
                   flex: 10,
-                  child: Text('In · ${trimClock(record.checkInTime)}', style: muted),
+                  child: Text(tr('In · {time}', {'time': trimClock(record.checkInTime)}), style: muted),
                 ),
                 Expanded(
                   flex: 10,
-                  child: Text('Out · ${trimClock(record.checkOutTime)}', style: muted),
+                  child: Text(tr('Out · {time}', {'time': trimClock(record.checkOutTime)}), style: muted),
                 ),
               ],
               const SizedBox(width: MamsSpace.md),

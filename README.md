@@ -43,6 +43,7 @@ The app is built with Flutter and runs on Android and in the browser from one co
 - One layout for phones, tablets and desktop browsers: a floating tab bar on phones, and a sidebar with two-column pages on wider screens.
 - Check-in also works in the browser, including on iPhone with the site added to the Home Screen. It uses the browser's camera and location, with the same face scan and office range check as the Android app.
 - A public demo with its own sample staff, kept apart from real staff by the database rules.
+- English and Bahasa Melayu, including dates, the date picker and the monthly report. It follows the phone's language until someone picks one (on the sign-in page, in the header, or in the ⋮ menu on a phone), and remembers the choice on that device.
 - Light and dark mode. It follows the phone's setting until someone picks one (the sun or moon button, or the ⋮ menu on a phone), and remembers the choice on that device.
 
 ## Screenshots
@@ -51,7 +52,7 @@ Taken from the live demo, using the demo accounts.
 
 **Sign in.** One card in the centre of the screen, with one-tap demo accounts.
 
-![Sign in card centred on a dark background with a faint MAMS logo, and a Try the demo box](docs/screenshots/login.png)
+![Sign in card centred on a dark background with a faint MAMS logo, a Try the demo box and a Bahasa Melayu button](docs/screenshots/login.png)
 
 **Clock in.** The live clock, today's hours and check-in status, with this month's numbers and recent attendance.
 
@@ -96,6 +97,10 @@ Taken from the live demo, using the demo accounts.
 **Dark mode.** The same screens on a warm dark palette; the gold and the status colours stay recognisable.
 
 ![Admin overview in dark mode with dark cards, gold bars in the weekly chart and green Present tags](docs/screenshots/dark-mode.png)
+
+**Bahasa Melayu.** The admin overview after switching language.
+
+![Admin overview in Bahasa Melayu, with Hadir and Lewat tags and Malay day names](docs/screenshots/malay.png)
 
 **On a phone.** Clock in, leave and profile for staff; overview and approvals for admins.
 
@@ -194,6 +199,7 @@ firebase deploy --only firestore:rules,firestore:indexes --project mams-3c84e
 - **A fallback that can't be abused quietly:** Checking in without a face scan still needs the office range check, and tags the record `faceSkipped`. The rules let staff add that tag but never remove it, so the admin always sees it.
 - **Face detection in the browser:** The browser version uses Google MediaPipe's face detector, which runs on the phone itself; no picture leaves the device. Its files are served with the app (`web/mediapipe`) rather than from a public CDN, which was slow from Malaysia, and load only when the face scan opens.
 - **Malaysian time without a timezone library:** Office hours and lateness use `malaysiaNow()` (UTC+8). Loading full timezone data blocked the UI thread on start-up and froze the app on some phones.
+- **Two languages that can't drift apart:** Text is written in English in the code as `tr('Check in')`, and `lib/services/strings_ms.dart` holds the Malay. A test reads the source and fails the build if any text has no translation, or a translation has different placeholders. Only what is shown is translated: statuses and leave types are stored in English, so records mean the same whichever language wrote them.
 - **Dark mode without rewriting every screen:** Screens use named colours (`MamsColors.card`, `MamsColors.mutedText`) rather than hard-coded ones, so each name now reads from a light or a dark palette. Switching rebuilds every widget in place, so nothing on screen resets: an open form or tab stays as it was.
 - **Safe web routing:** On the web, anyone can type a deep link or reload a page. Each console checks who is signed in and their role before showing anything, and sends everyone else back to sign-in.
 

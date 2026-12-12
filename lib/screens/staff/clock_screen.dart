@@ -5,6 +5,7 @@ import 'package:flutter/material.dart';
 import 'package:geolocator/geolocator.dart';
 import 'package:lucide_icons_flutter/lucide_icons.dart';
 
+import '../../services/language.dart';
 import '../../services/office_settings.dart';
 import '../../models/attendance_record.dart';
 import '../../services/attendance_database.dart';
@@ -38,7 +39,9 @@ class _ClockScreenState extends State<ClockScreen> {
   /// True when the phone couldn't give a location at all (GPS off, permission
   /// denied or an error), as opposed to being too far from the office.
   bool _geoNoFix = false;
-  String _geoMessage = 'Checking location...';
+
+  /// What is wrong with the location. A function, so it follows a language change.
+  String Function() _geoMessage = () => tr('Checking location…');
   AttendanceRecord? _todayAttendance;
   final AttendanceDatabase _attendanceDb = AttendanceDatabase();
   String _currentLocation = "Loading location...";
@@ -172,7 +175,7 @@ class _ClockScreenState extends State<ClockScreen> {
       if (!mounted) return;
       ScaffoldMessenger.of(
         context,
-      ).showSnackBar(const SnackBar(content: Text('Unable to open location settings')));
+      ).showSnackBar(SnackBar(content: Text(tr('Unable to open location settings'))));
     }
   }
 
@@ -253,7 +256,7 @@ class _ClockScreenState extends State<ClockScreen> {
     }
     setState(() {
       _checkingGeo = true;
-      _geoMessage = 'Checking location...';
+      _geoMessage = () => tr('Checking location…');
     });
     try {
       final pos = await LocationService.instance.getCurrentPosition(maxAge: maxAge);
@@ -262,10 +265,12 @@ class _ClockScreenState extends State<ClockScreen> {
         setState(() {
           _geoAllowed = false;
           _geoNoFix = true;
-          _geoMessage = kIsWeb
-              ? 'Could not read your location. Allow location for this site in your browser '
-                    'settings, then tap Retry.'
-              : 'Location unavailable or permission denied. Enable location and try again.';
+          _geoMessage = () => kIsWeb
+              ? tr(
+                  'Could not read your location. Allow location for this site in your browser '
+                  'settings, then tap Retry.',
+                )
+              : tr('Location unavailable or permission denied. Enable location and try again.');
           _checkingGeo = false;
         });
         return;
@@ -276,7 +281,7 @@ class _ClockScreenState extends State<ClockScreen> {
         setState(() {
           _geoAllowed = false;
           _geoNoFix = true;
-          _geoMessage = 'Your phone is using a fake location app. Turn it off, then tap Retry.';
+          _geoMessage = () => tr('Your phone is using a fake location app. Turn it off, then tap Retry.');
           _checkingGeo = false;
         });
         return;
@@ -301,12 +306,15 @@ class _ClockScreenState extends State<ClockScreen> {
       setState(() {
         _geoAllowed = allowed;
         _geoNoFix = false;
-        _geoMessage = allowed
-            ? 'Within office geofence'
-            : 'You are about ${distance.round()} m from the office '
-                  '(GPS accuracy ±${accuracy.round()} m). Move within '
-                  '${OfficeSettings.current.value.radius.round()} m, or step outside or near a '
-                  'window for a better signal, then tap Retry.';
+        _geoMessage = () => tr(
+          'You are about {distance} m from the office (GPS accuracy ±{accuracy} m). Move within '
+          '{radius} m, or step outside or near a window for a better signal, then tap Retry.',
+          {
+            'distance': distance.round(),
+            'accuracy': accuracy.round(),
+            'radius': OfficeSettings.current.value.radius.round(),
+          },
+        );
         _checkingGeo = false;
       });
     } catch (e) {
@@ -314,7 +322,7 @@ class _ClockScreenState extends State<ClockScreen> {
       setState(() {
         _geoAllowed = false;
         _geoNoFix = true;
-        _geoMessage = 'Error checking location. Please retry.';
+        _geoMessage = () => tr('Error checking location. Please retry.');
         _checkingGeo = false;
       });
     }
@@ -389,15 +397,20 @@ class _ClockScreenState extends State<ClockScreen> {
       children: [
         Expanded(
           child: StatTile(
-            label: 'This month',
+            label: tr('This month'),
             value: present,
             icon: LucideIcons.calendarCheck,
-            hint: 'days present',
+            hint: tr('days present'),
           ),
         ),
         const SizedBox(width: MamsSpace.lg),
         Expanded(
-          child: StatTile(label: 'Late', value: late, icon: LucideIcons.timerReset, hint: 'this month'),
+          child: StatTile(
+            label: tr('Late'),
+            value: late,
+            icon: LucideIcons.timerReset,
+            hint: tr('this month'),
+          ),
         ),
       ],
     );
@@ -408,11 +421,8 @@ class _ClockScreenState extends State<ClockScreen> {
     final notes = <_Note>[
       for (final n in leave)
         _Note(
-          title: n.isApproved ? 'Leave approved' : 'Leave rejected',
-          body:
-              'Your ${_leaveWord(n.leaveType)} leave'
-              '${n.startDate == null ? '' : ' on ${_leaveDates(n.startDate!, n.endDate)}'} '
-              'was ${n.isApproved ? 'approved' : 'rejected'}.',
+          title: n.isApproved ? tr('Leave approved') : tr('Leave rejected'),
+          body: _leaveNote(n),
           when: n.updatedAt,
         ),
     ];
@@ -423,8 +433,11 @@ class _ClockScreenState extends State<ClockScreen> {
       final t = parseClockTime(r.checkInTime);
       notes.add(
         _Note(
-          title: 'Late check-in recorded',
-          body: 'You checked in at ${trimClock(r.checkInTime)} on ${weekdayName(day.weekday)}.',
+          title: tr('Late check-in recorded'),
+          body: tr('You checked in at {time} on {day}.', {
+            'time': trimClock(r.checkInTime),
+            'day': weekdayName(day.weekday),
+          }),
           when: t == null ? day : DateTime(day.year, day.month, day.day, t.hour, t.minute),
         ),
       );
@@ -433,7 +446,20 @@ class _ClockScreenState extends State<ClockScreen> {
     return notes;
   }
 
-  static String _leaveWord(String type) => type.toLowerCase().replaceAll(' leave', '').trim();
+  static String _leaveNote(LeaveNotification n) {
+    final type = leaveTypeName(n.leaveType).toLowerCase();
+    if (n.startDate == null) {
+      return tr(n.isApproved ? 'Your {type} leave was approved.' : tr('Your {type} leave was rejected.'), {
+        'type': type,
+      });
+    }
+    return tr(
+      n.isApproved
+          ? 'Your {type} leave on {dates} was approved.'
+          : tr('Your {type} leave on {dates} was rejected.'),
+      {'type': type, 'dates': _leaveDates(n.startDate!, n.endDate)},
+    );
+  }
 
   static String _leaveDates(DateTime start, DateTime? end) {
     if (end == null || DateUtils.isSameDay(start, end)) {
@@ -444,7 +470,7 @@ class _ClockScreenState extends State<ClockScreen> {
 
   Widget _notificationsPanel() {
     return MamsPanel(
-      title: 'Notifications',
+      title: tr('Notifications'),
       child: StreamBuilder<List<LeaveNotification>>(
         stream: _notifications,
         builder: (context, snap) {
@@ -452,8 +478,8 @@ class _ClockScreenState extends State<ClockScreen> {
           if (notes.isEmpty) {
             return Text(
               snap.hasError
-                  ? 'Notifications could not load.'
-                  : "You're all caught up. Leave decisions and late check-ins show up here.",
+                  ? tr('Notifications could not load.')
+                  : tr("You're all caught up. Leave decisions and late check-ins show up here."),
               style: MamsText.body(size: 13, weight: FontWeight.w400, color: MamsColors.mutedText),
             );
           }
@@ -476,14 +502,14 @@ class _ClockScreenState extends State<ClockScreen> {
 
   Widget _recentPanel() {
     return MamsPanel(
-      title: 'Recent attendance',
+      title: tr('Recent attendance'),
       trailing: _recent.isEmpty
           ? null
           : TextButton(
               onPressed: () => Navigator.of(
                 context,
               ).push(MaterialPageRoute(builder: (_) => const AttendanceHistoryScreen())),
-              child: const Text('View all'),
+              child: Text(tr('View all')),
             ),
       child: _loadingSummary
           ? const Padding(
@@ -491,10 +517,10 @@ class _ClockScreenState extends State<ClockScreen> {
               child: Center(child: CircularProgressIndicator()),
             )
           : _recent.isEmpty
-          ? const EmptyState(
+          ? EmptyState(
               icon: LucideIcons.history,
-              title: 'No attendance yet',
-              message: 'Your check-ins will appear here.',
+              title: tr('No attendance yet'),
+              message: tr('Your check-ins will appear here.'),
             )
           : DividedColumn(children: [for (final r in _recent) AttendanceRow(r)]),
     );
@@ -576,7 +602,7 @@ class _HeroCard extends StatelessWidget {
                 children: [
                   const LiveDot(),
                   const SizedBox(width: 2),
-                  Text('LIVE', style: MamsText.overline().copyWith(letterSpacing: 3)),
+                  Text(tr('LIVE'), style: MamsText.overline().copyWith(letterSpacing: 3)),
                 ],
               ),
               const SizedBox(height: MamsSpace.lg),
@@ -585,19 +611,19 @@ class _HeroCard extends StatelessWidget {
                 alignment: Alignment.centerLeft,
                 child: Text('${s._clockMain} ${s._clockPeriod}', style: MamsText.clock(size: sm ? 60 : 48)),
               ),
-              const SizedBox(height: MamsSpace.sm),
+              SizedBox(height: MamsSpace.sm),
               Wrap(
                 spacing: MamsSpace.lg,
                 runSpacing: 4,
                 children: [
-                  _InfoText(icon: LucideIcons.clock, text: 'Today: $hoursToday'),
+                  _InfoText(icon: LucideIcons.clock, text: tr('Today: {hours}', {'hours': hoursToday})),
                   _geoText(),
                 ],
               ),
-              const SizedBox(height: MamsSpace.xxxl),
+              SizedBox(height: MamsSpace.xxxl),
               _action(sm),
               if (!s._checkingGeo && !s._geoAllowed && !s._dayComplete) ...[
-                const SizedBox(height: MamsSpace.md),
+                SizedBox(height: MamsSpace.md),
                 _geoProblem(),
               ],
             ],
@@ -610,17 +636,22 @@ class _HeroCard extends StatelessWidget {
   Widget _geoText() {
     final s = state;
     if (Session.isDemo) {
-      return const _InfoText(icon: LucideIcons.mapPin, text: 'Demo · any location');
+      return _InfoText(icon: LucideIcons.mapPin, text: tr('Demo · any location'));
     }
     if (s._checkingGeo) {
-      return const _InfoText(icon: LucideIcons.mapPin, text: 'Checking location…');
+      return _InfoText(icon: LucideIcons.mapPin, text: tr('Checking location…'));
     }
     if (s._geoAllowed) {
-      return _InfoText(icon: LucideIcons.mapPin, text: '${OfficeSettings.current.value.name} · in range');
+      return _InfoText(
+        icon: LucideIcons.mapPin,
+        text: tr('{office} · in range', {'office': OfficeSettings.current.value.name}),
+      );
     }
     return _InfoText(
       icon: LucideIcons.mapPinOff,
-      text: s._geoNoFix ? 'Location off' : '${OfficeSettings.current.value.name} · out of range',
+      text: s._geoNoFix
+          ? tr('Location off')
+          : tr('{office} · out of range', {'office': OfficeSettings.current.value.name}),
       warn: true,
     );
   }
@@ -632,7 +663,7 @@ class _HeroCard extends StatelessWidget {
 
     if (s._dayComplete && record != null) {
       return _CheckedBox(
-        label: 'Done for today',
+        label: tr('Done for today'),
         value: '${trimClock(record.checkInTime)} – ${trimClock(record.checkOutTime)}',
         status: record.status,
       );
@@ -640,11 +671,11 @@ class _HeroCard extends StatelessWidget {
 
     if (s.checkedIn && record != null) {
       return _CheckedBox(
-        label: 'Checked in at',
+        label: tr('Checked in at'),
         value: trimClock(record.checkInTime),
         status: record.status,
         action: _OutlineInkButton(
-          label: s._starting ? 'Preparing…' : 'Check out',
+          label: s._starting ? tr('Preparing…') : tr('Check out'),
           loading: s._starting,
           onPressed: canUseGeo && !s._starting ? s._checkOut : null,
         ),
@@ -652,7 +683,9 @@ class _HeroCard extends StatelessWidget {
     }
 
     return GoldButton(
-      label: s._checkingGeo ? 'Checking location…' : (s._starting ? 'Preparing…' : 'Check in with face'),
+      label: s._checkingGeo
+          ? tr('Checking location…')
+          : (s._starting ? tr('Preparing…') : tr('Check in with face')),
       icon: LucideIcons.scanFace,
       large: true,
       expand: !sm,
@@ -674,7 +707,7 @@ class _HeroCard extends StatelessWidget {
         children: [
           Expanded(
             child: Text(
-              s._geoMessage,
+              s._geoMessage(),
               style: MamsText.body(
                 size: 13,
                 weight: FontWeight.w400,
@@ -687,13 +720,13 @@ class _HeroCard extends StatelessWidget {
             TextButton(
               onPressed: s._openLocationSettings,
               style: TextButton.styleFrom(foregroundColor: MamsColors.sidebarGold),
-              child: const Text('Settings'),
+              child: Text(tr('Settings')),
             )
           else
             TextButton(
               onPressed: s._refreshGeofence,
               style: TextButton.styleFrom(foregroundColor: MamsColors.sidebarGold),
-              child: const Text('Retry'),
+              child: Text(tr('Retry')),
             ),
         ],
       ),
