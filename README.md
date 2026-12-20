@@ -159,7 +159,7 @@ flutter analyze
 flutter test
 ```
 
-The database rules have their own tests (`tool/rules-test/rules.test.mjs`), which run against the Firestore emulator on your computer and never touch real data. They need Java and the Firebase CLI:
+The database rules have their own tests (`tool/rules-test/rules.test.mjs`), which run against the Firestore emulator on your computer and never touch real data. They need Java 25 or newer and the Firebase CLI:
 
 ```powershell
 npm --prefix tool/rules-test install   # once
