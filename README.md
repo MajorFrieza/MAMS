@@ -4,7 +4,7 @@
 
 **Live demo:** <https://majorfrieza.github.io/MAMS/>. On the sign-in screen, tap **Demo staff** or **Demo admin** to explore with sample staff and records. No sign-up is needed.
 
-![A tour of the app: signing in, the staff Clock in screen, the attendance calendar, leave, profile, the admin overview, the monthly report, leave approvals, a staff member's calendar, marking attendance by hand, and the staff list](docs/demo.gif)
+![A tour of the app: signing in, the staff Clock in screen, the attendance calendar, leave, profile, the admin overview, the monthly report, leave approvals, a staff member's calendar, marking attendance by hand, office settings, dark mode, and Bahasa Melayu](docs/demo.gif)
 
 Staff check in and out on their phone with a face scan, and only within range of the office. Check-ins after the start time are marked Late automatically. Staff apply for leave with an optional medical certificate. Admins see the day's attendance live, approve leave, correct attendance by hand, and manage staff accounts.
 
@@ -56,7 +56,7 @@ Taken from the live demo, using the demo accounts.
 
 **Clock in.** The live clock, today's hours and check-in status, with this month's numbers and recent attendance.
 
-![Staff Clock in page with a live clock, a Checked in at 8:09 AM card, monthly stats and recent attendance](docs/screenshots/staff-clock.png)
+![Staff Clock in page with a live clock, a Done for today card with the check-in and check-out times, monthly stats, notifications and recent attendance](docs/screenshots/staff-clock.png)
 
 **Leave.** Balances, a new application, and the status of past requests.
 
@@ -80,7 +80,7 @@ Taken from the live demo, using the demo accounts.
 
 **Attendance calendar.** Each staff member's month at a glance, with the chosen day's times and an Edit this day button.
 
-![Staff attendance calendar for December with on-time, late and leave days coloured, the month's totals and the details of a late day](docs/screenshots/staff-calendar.png)
+![Staff attendance calendar for December with on-time, late and leave days coloured, the month's totals and the details of one day](docs/screenshots/staff-calendar.png)
 
 **Mark attendance.** Tap anyone in Today's check-ins to record or correct their day by hand.
 
